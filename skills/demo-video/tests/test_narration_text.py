@@ -1,6 +1,6 @@
 import numpy as np
 import soundfile as sf
-from script import narrate
+from narration_text import narrate
 
 RATE = 1000
 

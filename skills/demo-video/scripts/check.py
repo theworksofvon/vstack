@@ -11,7 +11,7 @@ import sys
 from itertools import pairwise
 from pathlib import Path
 
-from media import LOUDNESS, ffmpeg, log, pts, run, sound, streams
+from media import LOUDNESS, brightness, cuts, run, sound, streams
 from work import untaken
 
 STEP = 40  # a brightness change of 40 in 255 between 2 frames is a visible jump
@@ -21,6 +21,7 @@ BRIGHT = 80  # a mean brightness over 80 of 255 is a bright page
 DIP = 0.5  # seconds: black with a bright page this close on each side is a cut through black
 DRIFT = 0.15  # seconds that sound and picture can differ in length
 LEEWAY = 3  # LU around LOUDNESS that still passes
+SHEET_COLUMNS, SHEET_ROWS = 6, 5
 
 
 def check(out: Path) -> None:
@@ -69,7 +70,7 @@ def report(video: Path) -> list[str]:
         f"flashes   {len(flashing)} strobes {_round(flashing)}, "
         f"{len(blackouts)} cuts through black {_round(blackouts)}"
     )
-    print(f"sheet     {sheet(video, length)}")
+    print(f"sheet     {_sheet(video, length)}")
     return faults(lengths, flashing, blackouts, loud)
 
 
@@ -97,21 +98,6 @@ def faults(
     return found
 
 
-def brightness(video: Path) -> list[tuple[float, float]]:
-    """(time, mean brightness 0 to 255) of each frame."""
-    levels = (
-        "scale=320:180,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-"
-    )
-    printed = subprocess.run(
-        [ffmpeg(), "-v", "error", "-i", str(video), "-vf", levels]
-        + ["-an", "-f", "null", "-"],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
-    return list(zip(pts(printed), map(float, re.findall(r"YAVG=([\d.]+)", printed))))
-
-
 def strobes(levels: list[tuple[float, float]]) -> list[float]:
     """The seconds that start a run of more than LIMIT flashes in 1 second."""
     jumps = [t for (_, a), (t, b) in pairwise(levels) if abs(b - a) >= STEP]
@@ -137,19 +123,12 @@ def dips(levels: list[tuple[float, float]]) -> list[float]:
     return found
 
 
-def cuts(video: Path) -> list[float]:
-    scene = "select='gt(scene,0.3)',showinfo"
-    return pts(log("-i", str(video), "-vf", scene, "-an", "-f", "null", "-"))
-
-
-def sheet(video: Path, length: float) -> Path:
-    """30 frames, evenly spaced, in 1 image for the agent to read."""
+def _sheet(video: Path, length: float) -> Path:
+    """Frames evenly spaced, in 1 image for the agent to read."""
     path = video.with_suffix(".sheet.jpg")
-    every = max(length / 30, 0.5)
-    run(
-        [ffmpeg(), "-v", "error", "-y", "-i", str(video), "-vf"]
-        + [f"fps=1/{every:.3f},scale=384:-1,tile=6x5", "-frames:v", "1", str(path)]
-    )
+    every = max(length / (SHEET_COLUMNS * SHEET_ROWS), 0.5)
+    tile = f"fps=1/{every:.3f},scale=384:-1,tile={SHEET_COLUMNS}x{SHEET_ROWS}"
+    run("-v", "error", "-y", "-i", str(video), "-vf", tile, "-frames:v", "1", str(path))
     return path
 
 

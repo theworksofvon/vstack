@@ -14,7 +14,6 @@ writes. `edit`, `build` and `check` then run as usual.
 """
 
 import json
-import re
 import shutil
 import time
 from datetime import datetime
@@ -22,14 +21,13 @@ from itertools import pairwise
 from pathlib import Path
 
 import numpy as np
-from camera import OUTPUT, Note, aim
-from media import log, pts, seconds
-from PIL import Image
-from work import Take, retire, target_length
+from camera import OUTPUT, Note, aim, wide
+from edit import small
+from media import created, log, pts, seconds
+from work import Frame, Take, retire, target_length
 
 SAMPLE = 30  # frames per second taken from the recording; the build sets its own
-WIDTH, HEIGHT = OUTPUT  # page pixels of the frames: 1 page pixel per output pixel
-SHARP = 2  # frames are WIDTH * SHARP wide, so a 2x zoom stays sharp
+SHARP = 2  # frame pixels per output pixel, so a 2x zoom stays sharp
 LOOK = (480, 270)  # the size each frame is compared at
 DIFF = 28  # a pixel that changes by more than 28 of 255 has changed
 STILL = 1.0  # seconds with no change before a burst counts as a new action
@@ -84,20 +82,20 @@ def finish(out: Path, video: Path, offset: float | None = None) -> None:
         retire(out, entry["scene"])
     for index, entry in enumerate(scenes):
         a, b = cuts[index], cuts[index + 1]
-        inside = [(n, t) for n, t in times if a <= t < b]
+        inside = [f for f in times if a <= f.t < b]
         if not inside:
             print(
                 f"{entry['scene']}: no frames between {a:.1f} and {b:.1f} s", flush=True
             )
             continue
-        before = [(n, t) for n, t in times if t < a]
+        before = [f for f in times if f.t < a]
         _scene(out, raw, entry, before[-1:] + inside, b, index + 1)
 
 
 # --- frames ---
 
 
-def _extract(video: Path, raw: Path) -> list[tuple[str, float]]:
+def _extract(video: Path, raw: Path) -> list[Frame]:
     """Saves each frame that differs from the one before, cropped to 16:9.
 
     The frames stay in `raw` for the next `finish` of the same video. A new
@@ -108,14 +106,14 @@ def _extract(video: Path, raw: Path) -> list[tuple[str, float]]:
     if listing.exists():
         cached = json.loads(listing.read_text())
         if cached.get("source") == source:
-            return [tuple(x) for x in cached["frames"]]
+            return [Frame(*x) for x in cached["frames"]]
     if raw.exists():
         shutil.rmtree(raw)
     raw.mkdir(parents=True)
     # 16:9 from the middle, then 1 size for every recording.
     frames = (
         "crop='min(iw,ih*16/9)':'min(ih,iw*9/16)',"
-        f"scale={WIDTH * SHARP}:{HEIGHT * SHARP}:flags=lanczos,fps={SAMPLE},"
+        f"scale={OUTPUT[0] * SHARP}:{OUTPUT[1] * SHARP}:flags=lanczos,fps={SAMPLE},"
         "mpdecimate=hi=768:lo=320:frac=0.1,showinfo"
     )
     printed = log(
@@ -125,7 +123,7 @@ def _extract(video: Path, raw: Path) -> list[tuple[str, float]]:
     names = sorted(p.name for p in raw.glob("*.jpg"))
     if not names:
         raise SystemExit(f"no frames from {video}:\n{printed[-1500:]}")
-    times = list(zip(names, pts(printed)))
+    times = [Frame(*x) for x in zip(names, pts(printed))]
     listing.write_text(json.dumps({"source": source, "frames": times}))
     return times
 
@@ -135,25 +133,15 @@ def _source(video: Path) -> dict:
     return {"path": str(video.resolve()), "size": stat.st_size, "mtime": stat.st_mtime}
 
 
-def _visible(raw: Path, times: list[tuple[str, float]]) -> list[tuple[str, float]]:
+def _visible(raw: Path, times: list[Frame]) -> list[Frame]:
     """Drops the frames that change less than a caret blink, so still is still."""
     kept, last = [], None
-    for name, at in times:
-        small = _small(raw, name)
-        if last is None or _changed(small, last).sum() >= CARET:
-            kept.append((name, at))
-            last = small
+    for frame in times:
+        image = small(raw / frame.name, LOOK)
+        if last is None or (np.abs(image - last) > DIFF).sum() >= CARET:
+            kept.append(frame)
+            last = image
     return kept
-
-
-def _small(raw: Path, name: str) -> np.ndarray:
-    image = Image.open(raw / name)
-    image.draft("L", LOOK)
-    return np.asarray(image.convert("L").resize(LOOK), dtype=np.int16)
-
-
-def _changed(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    return np.abs(a - b) > DIFF
 
 
 # --- timing ---
@@ -172,30 +160,21 @@ def _start(
     """The clock time of the video's first frame."""
     if offset is not None:
         return (marks[0]["t"] if marks else 0.0) - offset
-    started = next((m["t"] for m in marks if m["scene"] == "start"), None)
-    stamp = re.search(
-        r"creation_?date\s*:\s*(\S+)|creation_time\s*:\s*(\S+)", log("-i", str(video))
-    )
-    if stamp:
-        # Python 3.10, on the pip path, reads no trailing Z.
-        utc = (stamp.group(1) or stamp.group(2)).replace("Z", "+00:00")
-        made = datetime.fromisoformat(utc).timestamp()
-
+    made = created(video)
+    if made is not None and marks:
         # Some recorders stamp the end, not the start: take the one the marks fit.
-        def inside(s: float) -> bool:
-            return all(s - 2 <= m["t"] <= s + length + 2 for m in marks)
-
         for guess in [made, made - length]:
-            if marks and inside(guess):
+            if all(guess - 2 <= m["t"] <= guess + length + 2 for m in marks):
                 return guess
+    started = next((m["t"] for m in marks if m["scene"] == "start"), None)
     if started is not None:
         return started
     return marks[0]["t"] if marks else 0.0
 
 
-def _gaps(times: list[tuple[str, float]]) -> list[tuple[float, float]]:
+def _gaps(times: list[Frame]) -> list[tuple[float, float]]:
     """The still spans: no changed frame for STILL seconds or more."""
-    return [(a, b) for (_, a), (_, b) in pairwise(times) if b - a >= STILL]
+    return [(a.t, b.t) for a, b in pairwise(times) if b.t - a.t >= STILL]
 
 
 def _snap(at: float, gaps: list[tuple[float, float]]) -> float:
@@ -215,7 +194,7 @@ def _scene(
     out: Path,
     raw: Path,
     entry: dict,
-    inside: list[tuple[str, float]],
+    inside: list[Frame],
     end: float,
     number: int,
 ) -> None:
@@ -228,28 +207,23 @@ def _scene(
         except OSError:
             shutil.copy(raw / name, folder / name)
     camera, events, total = _camera(raw, frames, bursts, total)
-    Take(
+    take = Take(
         frames=frames,
         end=total,
         events=events,
         camera=camera,
-        fast=[],
         caption=[str(number), entry["caption"]] if entry.get("caption") else None,
-        card=False,
-        size=[WIDTH, HEIGHT],
+        size=list(OUTPUT),
         scale=SHARP,
         source="screen",
-    ).save(folder / "manifest.json")
-    print(
-        f"{entry['scene']}: {len(frames)} frames, {total:.1f} s, "
-        f"{len(events)} actions, {len(camera)} camera moves",
-        flush=True,
     )
+    take.save(folder / "manifest.json")
+    print(take.summary(entry["scene"]), flush=True)
 
 
 def _retime(
-    inside: list[tuple[str, float]], end: float, target: float | None
-) -> tuple[list[list], list[tuple[int, float]], float]:
+    inside: list[Frame], end: float, target: float | None
+) -> tuple[list[Frame], list[tuple[int, float]], float]:
     """The frames in video time, the start of each burst of change, and the length.
 
     Each still gap keeps `keep` seconds, the rest plays as recorded. `inside`
@@ -262,21 +236,21 @@ def _retime(
         # A narration longer than the picture: the pauses grow, so each
         # result stays on screen while the voice speaks about it.
         busy = sum(
-            min(b - a, STILL) for (_, a), (_, b) in pairwise(inside) if b - a < STILL
+            min(b.t - a.t, STILL) for a, b in pairwise(inside) if b.t - a.t < STILL
         )
         keep = min(max(KEEP, (target - busy) / (gaps + 1)), LONGEST)
-    clock, last, frames, bursts = 0.0, inside[0][1], [], []
+    clock, last, frames, bursts = 0.0, inside[0].t, [], []
     for name, at in inside:
         gap = at - last
         if gap >= STILL:
             bursts.append((len(frames), clock + keep))
         clock += keep if gap >= STILL else gap
         last = at
-        frames.append([name, clock])
+        frames.append(Frame(name, clock))
     return frames, bursts, clock + max(min(end - last, keep), KEEP)
 
 
-def _landing(raw: Path, frames: list[list], first: int, stop: int) -> int:
+def _landing(raw: Path, frames: list[Frame], first: int, stop: int) -> int:
     """The frame where the click lands, when the burst starts with a glide.
 
     With `__demo.click` the drawn cursor moves first and the page changes
@@ -284,21 +258,21 @@ def _landing(raw: Path, frames: list[list], first: int, stop: int) -> int:
     without a glide, or one whose click changes too little to see, keeps its
     first frame or the end of a full glide.
     """
-    start = frames[first][1]
-    last = _small(raw, frames[max(first - 1, 0)][0])
+    start = frames[first].t
+    last = small(raw / frames[max(first - 1, 0)].name, LOOK)
     for index in range(first, stop + 1):
-        image = _small(raw, frames[index][0])
-        changed = _changed(image, last).sum()
+        image = small(raw / frames[index].name, LOOK)
+        moved = (np.abs(image - last) > DIFF).sum()
         last = image
-        if changed > GLIDE:
-            return index if frames[index][1] - start < REACH + LATE else first
-        if frames[index][1] - start >= REACH and index > first:
+        if moved > GLIDE:
+            return index if frames[index].t - start < REACH + LATE else first
+        if frames[index].t - start >= REACH and index > first:
             return index
     return first
 
 
 def _camera(
-    raw: Path, frames: list[list], bursts: list[tuple[int, float]], total: float
+    raw: Path, frames: list[Frame], bursts: list[tuple[int, float]], total: float
 ) -> tuple[list[Note], list[dict], float]:
     """1 click sound per burst; a zoom on a burst that changes a small area.
 
@@ -309,31 +283,35 @@ def _camera(
     for index, (first, _) in enumerate(bursts):
         stop = bursts[index + 1][0] - 1 if index + 1 < len(bursts) else len(frames) - 1
         first = _landing(raw, frames, first, stop)
-        at = frames[first][1]
+        at = frames[first].t
         events.append({"t": at, "kind": "click"})
-        before = _small(raw, frames[max(first - 1, 0)][0])
-        after = _small(raw, frames[stop][0])
-        changed = np.argwhere(_changed(after, before))
-        if len(changed) < NOTICED:
+        before = small(raw / frames[max(first - 1, 0)].name, LOOK)
+        target = _zoom(before, small(raw / frames[stop].name, LOOK))
+        if target is None:
             continue
-        (y0, x0), (y1, x1) = changed.min(0), changed.max(0)
-        area = (x1 - x0) * (y1 - y0) / (LOOK[0] * LOOK[1])
-        if area <= SMALL:
-            cx = (x0 + x1) / 2 / LOOK[0] * WIDTH
-            cy = (y0 + y1) / 2 / LOOK[1] * HEIGHT
-            fill = FILL / max(area, TINY) ** 0.5
-            cx, cy, zoom = aim(cx, cy, min(ZOOM, max(LEAST, fill)), OUTPUT, SHARP)
-            camera.append(Note(max(at - CAMERA_LEAD, 0), cx, cy, zoom, ZOOM_IN))
+        if target[2] > 1:
+            camera.append(Note(max(at - CAMERA_LEAD, 0), *target, ZOOM_IN))
             zoomed = True
         elif zoomed:
-            camera.append(_wide(at))
+            camera.append(Note(at, *target, ZOOM_OUT))
             zoomed = False
     if zoomed:
         out = max(total - AFTER, camera[-1].t + camera[-1].d + HOLD)
-        camera.append(_wide(out))
+        camera.append(Note(out, *wide(OUTPUT), ZOOM_OUT))
         total = max(total, out + AFTER)
     return camera, events, total
 
 
-def _wide(at: float) -> Note:
-    return Note(at, WIDTH / 2, HEIGHT / 2, 1.0, ZOOM_OUT)
+def _zoom(before: np.ndarray, after: np.ndarray) -> tuple[float, float, float] | None:
+    """In on a small change, wide on a large one; None when too little changed."""
+    found = np.argwhere(np.abs(after - before) > DIFF)
+    if len(found) < NOTICED:
+        return None
+    (y0, x0), (y1, x1) = found.min(0), found.max(0)
+    area = (x1 - x0) * (y1 - y0) / (LOOK[0] * LOOK[1])
+    if area > SMALL:
+        return wide(OUTPUT)
+    cx = (x0 + x1) / 2 / LOOK[0] * OUTPUT[0]
+    cy = (y0 + y1) / 2 / LOOK[1] * OUTPUT[1]
+    fill = FILL / max(area, TINY) ** 0.5
+    return aim(cx, cy, min(ZOOM, max(LEAST, fill)), OUTPUT, SHARP)

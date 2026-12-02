@@ -14,16 +14,19 @@ the user who reads PASSAGE aloud, in a quiet room.
 """
 
 import argparse
-import shutil
+import platform
 import sys
 from pathlib import Path
 
 import soundfile as sf
-from script import narrate
+from narration_text import narrate
+from work import CONFIG
 
 MODEL = "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
 RATE = 24_000  # the sample rate of the Qwen3-TTS model
-HOME = Path.home() / ".config" / "demo-video" / "voice"
+HOME = CONFIG / "voice"
+SAMPLE = HOME / "sample.wav"
+LONGEST, SHORTEST = 20, 6  # seconds of the saved sample; under SHORTEST is too little
 PASSAGE = (
     "Hi, this is my voice for the demo videos. I open the app, I click the "
     "button, and the result shows up on the screen. That is all it takes."
@@ -33,32 +36,24 @@ PASSAGE = (
 def keep(recording: Path, text: str) -> None:
     """Saves the sample as 24 kHz mono, without the silence at the ends."""
     HOME.mkdir(parents=True, exist_ok=True)
-    from media import ffmpeg, run
+    from media import run
 
-    sample = HOME / "sample.wav"
     edge = "silenceremove=start_periods=1:start_threshold=-45dB"
+    trim = f"{edge},areverse,{edge},areverse"
     run(
-        [ffmpeg(), "-v", "error", "-y", "-i", str(recording), "-ac", "1", "-ar"]
-        + [
-            str(RATE),
-            "-af",
-            f"{edge},areverse,{edge},areverse",
-            "-t",
-            "20",
-            str(sample),
-        ]
+        *["-v", "error", "-y", "-i", str(recording), "-ac", "1", "-ar", str(RATE)],
+        *["-af", trim, "-t", str(LONGEST), str(SAMPLE)],
     )
     (HOME / "sample.txt").write_text(text)
-    length = len(sf.read(sample)[0]) / RATE
-    if length < 6:
-        sys.exit(f"the sample is {length:.1f} s: record 10 to 20 s of speech")
-    print(f"voice saved: {sample}, {length:.1f} s")
+    length = len(sf.read(SAMPLE)[0]) / RATE
+    if length < SHORTEST:
+        sys.exit(f"the sample is {length:.1f} s: record 10 to {LONGEST} s of speech")
+    print(f"voice saved: {SAMPLE}, {length:.1f} s")
 
 
 def speak(folder: Path) -> None:
-    sample = HOME / "sample.wav"
-    if not sample.exists():
-        sys.exit(f"no voice sample: run `demo clone <recording>` first ({sample})")
+    if not SAMPLE.exists():
+        sys.exit(f"no voice sample: run `demo clone <recording>` first ({SAMPLE})")
     from mlx_audio.tts.utils import load_model
 
     model = load_model(MODEL)
@@ -66,7 +61,7 @@ def speak(folder: Path) -> None:
 
     def say(line: str):
         found = model.generate(
-            text=line, ref_audio=str(sample), ref_text=heard, lang_code="en"
+            text=line, ref_audio=str(SAMPLE), ref_text=heard, lang_code="en"
         )
         return (result.audio for result in found)
 
@@ -87,7 +82,12 @@ def main() -> None:
         speak(args.path)
 
 
+def apple_silicon() -> bool:
+    """mlx-audio runs on a Mac with Apple silicon only."""
+    return sys.platform == "darwin" and platform.machine() == "arm64"
+
+
 if __name__ == "__main__":
-    if shutil.which("sw_vers") is None:
+    if not apple_silicon():
         sys.exit("the voice clone runs on a Mac with Apple silicon only")
     main()

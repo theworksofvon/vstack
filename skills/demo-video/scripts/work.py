@@ -1,61 +1,81 @@
 """The work folder of 1 video, and where each step keeps its files.
 
-  <slug>/scenes.py, scene_NN.py   the scenes that `record` runs
-  <slug>/scenes.json              the scene list of the last record or finish
-  <slug>/narration/NN.*           the narration of each scene
-  <slug>/frames/NN/               the take of each scene: manifest.json, cut.json
-  <slug>/frames-old/              the takes that a newer take replaced
-  profiles/<host>/                the browser sign-in of 1 app, for every demo of it
-
-This file needs the standard library only, as media.py and camera.py do.
+<slug>/scenes.py, scene_NN.py   the scenes that `record` runs
+<slug>/scenes.json              the scene list of the last record or finish
+<slug>/narration/NN.*           the narration of each scene
+<slug>/frames/NN/               the take of each scene: manifest.json, cut.json
+<slug>/frames-old/              the last OLD_TAKES takes of each scene that a newer one replaced
+<slug>/shots/NN.png             the page as each scene of the last `record` left it
+profiles/<host>/                the browser sign-in of 1 app, for every demo of it
 """
 
 import json
 import os
+import shutil
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from typing import NamedTuple
+from urllib.parse import urlsplit
 
 from camera import Note
 from media import seconds
 
-ROOT = (
-    Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
-    / "vstack"
-    / "demo-video"
-)
+CACHE = os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache"
+ROOT = Path(CACHE) / "vstack" / "demo-video"
+CONFIG = Path.home() / ".config" / "demo-video"  # the user's voice and narrators
 ROOM = 0.8  # seconds of picture a scene keeps over its narration
 SOUNDS = {".wav", ".aiff", ".mp3", ".m4a"}
+OLD_TAKES = 3  # the replaced takes of each scene that `frames-old/` keeps
+
+
+class Frame(NamedTuple):
+    """1 saved frame: its file name, and its time in video seconds."""
+
+    name: str
+    t: float
 
 
 @dataclass(frozen=True)
 class Take:
-    """1 recorded scene, as `frames/NN/manifest.json` and the edit's `cut.json` hold it.
+    """1 recorded scene, as `frames/NN/manifest.json` and the edit's `cut.json`
+    hold it. Times are video seconds."""
 
-    Times are video seconds. A take from `record` has no `source` in its file.
-    """
-
-    frames: list[list]  # [file name, time], 1 per frame
+    frames: list[Frame]
     end: float
     events: list[dict]  # {"t", "kind"}: a click or key sound
     camera: list[Note]
-    fast: list[list[float]]  # [start, end] of each fast-forward span
     caption: list[str] | None  # [step, text]
-    card: bool
     size: list[int]  # the page, in page pixels
     scale: float  # frame pixels per page pixel
-    source: str = "record"
+    # [start, end] of each fast-forward span
+    fast: list[list[float]] = field(default_factory=list)
+    card: bool = False
+    source: str = "record"  # or "screen"
 
     @classmethod
     def load(cls, path: Path) -> "Take":
         data = json.loads(path.read_text())
-        return cls(**{**data, "camera": [Note(**n) for n in data["camera"]]})
+        data["frames"] = [Frame(*f) for f in data["frames"]]
+        data["camera"] = [Note(**n) for n in data["camera"]]
+        return cls(**data)
 
     def save(self, path: Path) -> None:
-        data = asdict(self)
-        if self.source == "record":
-            del data["source"]
-        path.write_text(json.dumps(data))
+        path.write_text(json.dumps(asdict(self)))
+
+    def summary(self, name: str) -> str:
+        return (
+            f"{name}: {len(self.frames)} frames, {self.end:.1f} s, "
+            f"{len(self.events)} sounds, {len(self.camera)} camera moves"
+        )
+
+
+def init(out: Path) -> None:
+    (out / "narration").mkdir(parents=True, exist_ok=True)
+    scenes = out / "scenes.py"
+    if not scenes.exists():
+        shutil.copy(Path(__file__).parent / "scenes_template.py", scenes)
+    print(out)
 
 
 def folder(slug: str) -> Path:
@@ -65,7 +85,7 @@ def folder(slug: str) -> Path:
 
 def profile(url: str) -> Path:
     """The browser profile of 1 app, shared by every demo of it."""
-    return ROOT / "profiles" / url.split("/")[2].replace(":", "-")
+    return ROOT / "profiles" / urlsplit(url).netloc.replace(":", "-")
 
 
 def takes(out: Path) -> list[str]:
@@ -84,19 +104,25 @@ def takes(out: Path) -> list[str]:
 
 
 def untaken(out: Path) -> list[str]:
-    """The scenes in `scenes.json` that have no take yet."""
     found = set(_found(out))
     return [n for n in _listed(out) or [] if n not in found]
 
 
 def retire(out: Path, name: str) -> None:
-    """Moves the take of scene `name` to `frames-old/`, when there is one."""
     take = out / "frames" / name
     if not take.exists():
         return
-    old = out / "frames-old" / f"{name}-{int(time.time())}"
-    old.parent.mkdir(parents=True, exist_ok=True)
-    take.rename(old)
+    old = out / "frames-old"
+    old.mkdir(parents=True, exist_ok=True)
+    take.rename(old / f"{name}-{time.time_ns()}")
+    prune([p for p in old.iterdir() if p.name.rpartition("-")[0] == name], OLD_TAKES)
+
+
+def prune(folders: list[Path], keep: int) -> None:
+    """Deletes all but the `keep` newest of `folders`, each named `<name>-<time>`."""
+    newest = sorted(folders, key=lambda p: int(p.name.rpartition("-")[2]), reverse=True)
+    for path in newest[keep:]:
+        shutil.rmtree(path)
 
 
 def manifest(take: Path) -> Take:
@@ -118,10 +144,7 @@ def target_length(out: Path, scene: str) -> float | None:
 
 
 def _found(out: Path) -> list[str]:
-    frames = out / "frames"
-    if not frames.exists():
-        return []
-    return sorted(p.name for p in frames.iterdir() if (p / "manifest.json").exists())
+    return sorted(p.parent.name for p in (out / "frames").glob("*/manifest.json"))
 
 
 def _listed(out: Path) -> list[str] | None:

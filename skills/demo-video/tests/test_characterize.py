@@ -139,11 +139,11 @@ def test_the_segment_command_is_unchanged(tmp_path, film, monkeypatch, cards):
     path.write_text(json.dumps({**take, "caption": ["1", "A scene"]}))
     (out / "segments").mkdir()
     commands = []
-    monkeypatch.setattr(build, "run", commands.append)
+    monkeypatch.setattr(build, "run", lambda *args: commands.append(args))
 
     build.segment(out, "01", after_card=cards[0], before_card=cards[1])
 
-    command = [arg.replace(str(tmp_path), "<tmp>") for arg in commands[0][1:]]
+    command = [arg.replace(str(tmp_path), "<tmp>") for arg in commands[0]]
     listing = (out / "frames" / "01" / "list.txt").read_text()
     same(
         f"segment_{cards[0]}",
