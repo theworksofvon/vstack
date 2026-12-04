@@ -20,16 +20,14 @@ Tell the user before step 1 when the request hits one of these:
   click while you mark the scenes.
 - **Typing in a terminal or an IDE.** Computer use can click there but not
   type. A CLI tool is better shown in a web terminal, or not at all.
-- **A recording over 30 MB in claude.ai or desktop chat.** That is about 2
-  minutes of a full screen. Cowork reads the file from the attached folder
-  and has no limit.
+- **A recording over 30 MB** (see step 2).
 
 ## Steps
 
 1. **Brief, mode, narration.** Step 1 of `SKILL.md`, the Mode table, then
-   `narration/NN.txt` per scene by the Narration section. Ask which voice
-   (the Voice section), and run `demo narrate <slug>` unless the user reads
-   it. The screen path films only the app, so a `product` video here has
+   read [`NARRATION.md`](NARRATION.md): write `narration/NN.txt` per scene
+   by its rules, ask which voice, and run `demo narrate <slug>` unless the
+   user reads it. The screen path films only the app, so a `product` video here has
    no cards: tell the user so.
 2. **Where the file goes.** In Cowork, ask the user to attach the folder the
    recorder saves to (the Desktop on a Mac). In claude.ai or desktop chat,
@@ -44,6 +42,7 @@ Tell the user before step 1 when the request hits one of these:
    load: a new page drops it. A native app needs none: computer use moves
    the real mouse.
 4. **Start the recorder, then mark.**
+
    - With computer use: request access to the Screenshot app on a Mac,
      press Cmd+Shift+5, choose Record Entire Screen, click Record.
    - Without it: ask the user to do the same (on Windows, Win+Alt+R) and

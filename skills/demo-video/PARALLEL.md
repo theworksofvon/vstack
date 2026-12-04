@@ -43,12 +43,10 @@ Give each one this, with the values in:
 > say.
 
 An agent that owns a chain gets every `NN` of the chain and records them
-in order.
+in 1 browser, as `demo record <slug> 01,02`.
 
 ## After the agents
 
-1. Record again, in 1 run, each chain whose scenes ran in separate
-   browsers and must look continuous.
-2. Read every `shots/NN.png`. Send back a scene whose result is not on
+1. Read every `shots/NN.png`. Send back a scene whose result is not on
    screen.
-3. Go on with step 7 of `SKILL.md`.
+2. Go on with step 7 of `SKILL.md`.

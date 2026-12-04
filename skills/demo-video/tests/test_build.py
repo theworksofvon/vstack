@@ -46,3 +46,8 @@ def test_a_quote_in_the_work_folder_builds(tmp_path, film):
     build.build(folder, None)
 
     assert (folder / "final.mp4").exists()
+
+
+def test_a_build_of_a_scene_with_no_take_names_it(out):
+    with pytest.raises(SystemExit, match=r"no take of \['07'\]"):
+        build.build(out, ["01", "07"])

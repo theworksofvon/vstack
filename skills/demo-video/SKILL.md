@@ -1,15 +1,17 @@
 ---
 name: demo-video
-description: Make a narrated demo video of an app, with click sounds, spring zooms and captions, in a stock voice or the user's own. Use when the user asks for a demo video, product video, walkthrough recording, or screen recording of an app or feature.
-compatibility: Claude Code, in a terminal or the desktop app's Code tab, records a web app itself; it needs uv and sets up the rest. Cowork, claude.ai and the desktop app film the user's screen with its own recorder while Claude in Chrome or computer use drives the app, then finish the video in the sandbox with pip packages.
+description: Make a narrated demo or product video of a web or desktop app. Use when the user asks for a demo video, product video, or narrated walkthrough of an app or feature.
+compatibility: Claude Code, in a terminal or Claude Desktop's Code tab, records a web app itself; it needs uv and sets up the rest. Cowork, claude.ai and Claude Desktop film the user's screen with its own recorder while Claude in Chrome or computer use drives the app, then finish the video in the sandbox with pip packages.
 ---
 
 Every command is `demo <command>`: `uv run <this skill's directory>/scripts/demo.py`,
 or `python <this skill's directory>/scripts/demo.py` where there is no `uv`.
 `demo --help` lists the commands.
 
-The user can be someone who does not code, in the desktop app's Code tab.
-In Claude Code on a Mac or Linux machine without `uv`, tell them in 1
+Write every message for someone who does not code, and say what happens
+in plain words. Run each command yourself instead of asking the user to.
+
+In Claude Code on a Mac or Linux machine without `uv`, tell the user in 1
 sentence that you will install a free tool that runs the video scripts,
 then run `curl -LsSf https://astral.sh/uv/install.sh | sh` and use
 `~/.local/bin/uv`. In a Cowork or claude.ai sandbox, run
@@ -30,8 +32,8 @@ A native app always takes the screen path. For a web app, run
   follow the steps below.
 - `path: screen`: the browser here cannot reach the user's app (a claude.ai
   or Cowork sandbox). Read [`SCREEN.md`](SCREEN.md) and follow it in place
-  of the steps below; it uses the Mode, Narration and Voice sections of
-  this file.
+  of the steps below; it uses the Mode section of this file and
+  [`NARRATION.md`](NARRATION.md).
 - `path: none`: tell the user the fix that `doctor` printed, and stop.
 
 For each `no` line of `ffmpeg`, `chromium` or `app`, tell the user in 1
@@ -47,6 +49,8 @@ Take the mode from the request; when it names none, use `demo`.
 | `product` | selling it                                  | 1 problem card first, 1 closing card, narration names the benefit; action sped up to the narration's length, about 90 s in total |
 
 A `launch` film (large moving text, the UI only as proof) is not built here.
+When the user asks for one, offer `product` mode, and say the result will
+not have large moving text.
 The measured videos behind these rules are in [`REFERENCE.md`](REFERENCE.md);
 read it when you set a length or a pace.
 
@@ -61,15 +65,15 @@ read it when you set a length or a pace.
    run `demo login <slug> <url>` in the background. Tell the user that the
    sign-in is kept in the cache folder, in `profiles/<host>` and in the
    work folder's `state.json`, and that deleting those removes it. `login`
-   first tries the saved sign-in of that app without a window. When it
-   opens a window, tell the user: find the window titled **SIGN IN HERE
-   (demo-video)**, not their own Chrome; sign in there; click **Accept** if
-   an "Authorize App" screen shows. It prints each page the window reaches, so read its
+   first tries the saved sign-in of that app without a window. When it opens a window,
+   tell the user: find the window titled **SIGN IN HERE (demo-video)**,
+   not their own Chrome; sign in there; click **Accept** if an "Authorize
+   App" screen shows. It prints each page the window reaches, so read its
    output to say where a sign-in stopped.
    Done when a plain page load of the app shows data.
-3. **Narration first.** Write `narration/NN.txt` per scene and card by
-   [the narration rules](#narration). Ask which voice the user wants
-   ([Voice](#voice)). Unless the user reads it, run `demo narrate <slug>`;
+3. **Narration first.** Read [`NARRATION.md`](NARRATION.md) now. Write
+   `narration/NN.txt` per scene and card by its rules, and ask which voice
+   the user wants. Unless the user reads it, run `demo narrate <slug>`;
    it prints each length. The picture is timed to these lengths.
 4. **Rehearse by hand.** Before any scene code, walk the full flow once
    with a browser tool or a headed run, and write down for each scene the
@@ -83,7 +87,7 @@ read it when you set a length or a pace.
    One scene per narration file, same number. A scene can also live in its
    own `scene_NN.py` beside `scenes.py`; `record` loads both.
 6. **Record.** `demo record <slug>`, or `demo record <slug> 03` for 1
-   scene. After each scene, read `shots/last.png` and 3 frames from
+   scene. After each scene, read `shots/NN.png` and 3 frames from
    `frames/NN/`; a scene is done when its last frame shows the state the
    narration names.
 7. **Edit.** `demo edit <slug> --mode <mode>`. It prints each scene's
@@ -97,7 +101,9 @@ read it when you set a length or a pace.
    `final.sheet.jpg` it wrote; every scene must show what its narration
    says. In `demo` mode the `sound` line must show pauses at a third of
    the length or less; above that, add narration. Fix and rebuild until all
-   3 hold.
+   3 hold. `build` sets the level to -18 LUFS. A `music.mp3`, `music.wav`
+   or `music.m4a` in the work folder plays under the voice and goes down
+   while it speaks; add one only when the user gives it.
 9. **Report** the path of `final.mp4`, its length, the mode, the narrator
    used, what was a stand-in, and anything visible that the user did not
    ask for (a real name, an error row). When a model spoke the narration,
@@ -176,70 +182,32 @@ Rules the tool cannot enforce:
 - **A long wait is a `d.cut()`; a long repeat is a `d.fast_forward()`.**
   Never leave either at real speed.
 
-## Narration
+## Work folder
 
-Write it as a colleague talks through a screen share: the voice keeps
-going, and each sentence leads to the next.
+Each step reads and writes files in the work folder, so the user can
+replace a step with their own tool that writes the same files.
 
-- **Talk through the scene.** The narration is as long as its picture,
-  within 1 s. Silence is a breath between 2 sentences.
-- **Fill a wait with talk**, in this order: a detail the screen shows (a
-  number, a name, a place on the page); the reason for the step; a short
-  aside or a question to the viewer; a link to the next step.
-- **Say only what this take shows.** Read the frames before a detail goes
-  in: a count, a field name and a word such as "missing" must match the
-  recording.
-- **Use spoken words:** contractions, "we" and "you", "Now", "And there it
-  is". 1 idea per sentence, 12 words at most.
-- **Check that each sentence fits in 1 breath.**
-- **An empty line is a 0.5 s breath.** `[pause 1.0]` is for a beat that no
-  true sentence can fill; 1 s is the most.
-- **Too long? Cut words.** Keep `--speed` at 1.0; a faster voice sounds
-  pressed.
-- **Words the voice can say wrong:** before the first `narrate`, list each
-  product name, short form and place name in `narration/pronounce.json`,
-  as `{"MI": "M I", "PFS": "P F S"}`. After it, ask the user to play 1 file
-  and name any word that sounds wrong, then run `narrate` again.
+| step                | reads                                                                               | writes                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `init`              | the slug                                                                            | `scenes.py`, `narration/`                                                                     |
+| `login`             | the app's url                                                                       | `state.json`, `login.txt`                                                                     |
+| script (you)        | the brief                                                                           | `narration/NN.txt`, `narration/pronounce.json`                                                |
+| `narrate`           | `narration/NN.txt`, `narration/pronounce.json`                                      | `narration/NN.wav` (`NN.aiff` from `say`); a `.m4a`, `.mp3` or `.wav` of the user also counts |
+| `record`            | `scenes.py`, `scene_NN.py`, `state.json`, `login.txt`                               | `frames/NN/` (frames and `manifest.json`), `scenes.json`, `shots/NN.png`                      |
+| `mark` and `finish` | `marks.jsonl`, the screen recording, the narration lengths                          | `frames/NN/` (frames and `manifest.json`), `scenes.json`                                      |
+| `edit`              | `frames/NN/manifest.json`, the narration lengths                                    | `frames/NN/cut.json`                                                                          |
+| `build`             | `frames/NN/cut.json` (else `manifest.json`), the newest `narration/NN.*`, `music.*` | `final.mp4`; `preview.mp4` when you name only some scenes, or a scene has no take             |
+| `check`             | `final.mp4`, `scenes.json`                                                          | `final.sheet.jpg`                                                                             |
 
-The same beat, flat and then spoken:
-
-```text
-Select a field.
-[pause 1.0]
-The report opens at the page, with the quote marked.
-```
-
-```text
-Pick any field, say, the stoping method.
-
-The report jumps to the right page, and the quote is marked for you.
-```
-
-## Voice
-
-`demo narrate <slug>` reads each `narration/NN.txt` to `NN.wav`. Ask the
-user which voice they want before the first `narrate`:
-
-| voice                              | how                                                                                                                                                                                | where it runs                                                                                             |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| a stock voice (default `af_heart`) | `--voice <name>`; `demo voices` writes 1 sample per voice, American and British, women and men, to offer                                                                           | everywhere: Kokoro, a local model, free                                                                   |
-| the user's own, cloned             | 1 time: `demo clone record` films 15 s from the microphone while the user reads the passage it prints, or `demo clone <file>` takes a recording of that passage. Then `--voice me` | Claude Code on a Mac with Apple silicon: Qwen3-TTS, local, free, no account; the first run downloads 2 GB |
-| the user reads it                  | the user records each scene's text; save each take as `narration/NN.m4a` (or `.wav`, `.mp3`), and skip `narrate`                                                                   | everywhere                                                                                                |
-
-A cloned voice is the user's own only: clone no one else's. Tone comes
-from the voice and the text; neither model has a control for emotion.
-
-Sound finish, done by `build`: the level is set to -18 LUFS. A file named
-`music.mp3`, `music.wav` or `music.m4a` in the work folder plays under the
-voice and goes down while the voice speaks; add one only when the user
-gives it.
-
-## Changing a take without a new recording
-
-`frames/NN/manifest.json` is the recording: frame times, sound cues and the
-`camera` list (`t`, `cx`, `cy` in page pixels, `z` zoom, `d` seconds until the spring is 96% there). Edit a
-camera entry to move, retime or remove a zoom, then run `edit`, `build` and
-`check` again. Old takes move to `frames-old/`.
+`scenes.json` lists the scenes of the video; `build` and `check` leave out
+a `frames/NN/` that it does not name. `frames/NN/manifest.json` is the
+recording: `frames` (file and time), `end`, `events` (click and key
+sounds), the `camera` list (`t`, `cx`, `cy` in page pixels, `z` zoom, `d`
+seconds until the spring is 96% there), `caption`, `size`, `scale`,
+`fast`, `card` and `source`. To move, retime or remove a zoom without a
+new recording, edit a `camera` entry, then run `edit`, `build` and `check`
+again. A new take moves the old one to `frames-old/`, which keeps the last
+3 of each scene.
 
 ## When a command fails
 

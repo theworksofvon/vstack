@@ -4,13 +4,14 @@ The ffmpeg on PATH when there is one; otherwise the one in the
 `imageio-ffmpeg` package from PyPI, which a sandbox with only a package
 registry can install. That package has no ffprobe, so every measurement
 comes from the log that ffmpeg prints. This file needs the standard library
-only: speak.py and clone.py import it from their own environments.
+only: clone.py imports it from its own environment.
 """
 
 import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 
@@ -32,11 +33,13 @@ def ffmpeg() -> str:
     return imageio_ffmpeg.get_ffmpeg_exe()
 
 
-def run(cmd: list[str]) -> None:
-    """Runs ffmpeg for its output file; a failure exits with ffmpeg's own error."""
+def run(*args: str) -> str:
+    """Runs ffmpeg; its standard output. A failure exits with ffmpeg's own error."""
+    cmd = [ffmpeg(), *args]
     done = subprocess.run(cmd, capture_output=True, text=True, check=False)
     if done.returncode:
         sys.exit(f"{' '.join(cmd[:8])} ...\n{done.stderr[-2500:]}")
+    return done.stdout
 
 
 def log(*args: str) -> str:
@@ -58,12 +61,22 @@ def concat(path: Path) -> str:
 
 
 def seconds(path: Path) -> float:
-    """The length of a media file, from the header that ffmpeg prints."""
-    header = log("-i", str(path))
-    found = re.search(rf"Duration: {CLOCK}", header)
+    printed = log("-i", str(path))
+    found = re.search(rf"Duration: {CLOCK}", printed)
     if not found:
-        raise SystemExit(f"no length for {path}:\n{header[-800:]}")
-    return _clock(found.groups())
+        raise SystemExit(f"no length for {path}:\n{printed[-800:]}")
+    return _to_seconds(*found.groups())
+
+
+def created(path: Path) -> float | None:
+    """The creation stamp a recorder wrote into the file, as a Unix time."""
+    tags = log("-i", str(path))
+    stamp = re.search(r"creation_?date\s*:\s*(\S+)|creation_time\s*:\s*(\S+)", tags)
+    if not stamp:
+        return None
+    # Python 3.10, on the pip path, reads no trailing Z.
+    utc = (stamp.group(1) or stamp.group(2)).replace("Z", "+00:00")
+    return datetime.fromisoformat(utc).timestamp()
 
 
 def streams(video: Path) -> dict[str, list[float]]:
@@ -73,7 +86,7 @@ def streams(video: Path) -> dict[str, list[float]]:
     for index, kind in re.findall(r"Stream #0:(\d+)[^:]*: (Video|Audio)", header):
         decoded = log("-i", str(video), "-map", f"0:{index}", "-f", "null", "-")
         times = re.findall(rf"time={CLOCK}", decoded)
-        found[kind.lower()].append(_clock(times[-1]) if times else 0.0)
+        found[kind.lower()].append(_to_seconds(*times[-1]) if times else 0.0)
     return found
 
 
@@ -88,6 +101,21 @@ def sound(video: Path) -> tuple[float | None, int, float]:
     return (float(loud[-1]) if loud else None), len(pauses), sum(pauses)
 
 
-def _clock(parts: tuple[str, str, str]) -> float:
-    h, m, s = parts
+def brightness(video: Path) -> list[tuple[float, float]]:
+    """(time, mean brightness 0 to 255) of each frame."""
+    levels = "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-"
+    printed = run(
+        *("-v", "error", "-i", str(video), "-vf", f"scale=320:180,{levels}"),
+        *("-an", "-f", "null", "-"),
+    )
+    return list(zip(pts(printed), map(float, re.findall(r"YAVG=([\d.]+)", printed))))
+
+
+def cuts(video: Path) -> list[float]:
+    """The times of the hard cuts that ffmpeg's scene detector finds."""
+    scene = "select='gt(scene,0.3)',showinfo"
+    return pts(log("-i", str(video), "-vf", scene, "-an", "-f", "null", "-"))
+
+
+def _to_seconds(h: str, m: str, s: str) -> float:
     return int(h) * 3600 + int(m) * 60 + float(s)

@@ -1,4 +1,4 @@
-// Demo overlay: a drawn cursor, click ripples, a caption, a highlight ring and
+// Demo overlay: a drawn cursor, click ripples, a highlight ring, a speed badge and
 // a notice. Lives outside the app's React tree and takes no pointer events.
 (() => {
   if (window.__demo) return;
@@ -31,14 +31,6 @@
       background: ${ACCENT}; color: #1a1300; font-weight: 700; font-size: 15px; padding: 5px 11px;
       border-radius: 7px; }
     #__demo .ring .tag.below { bottom: auto; top: calc(100% + 8px); }
-    #__demo .caption { position: absolute; left: 50%; bottom: 26px; transform: translate(-50%, 24px);
-      display: flex; align-items: center; gap: 14px; padding: 12px 22px 12px 12px;
-      background: rgba(11,18,32,.94); color: #fff; border-radius: 999px; opacity: 0;
-      box-shadow: 0 12px 34px rgba(0,0,0,.35); transition: opacity 320ms ease, transform 320ms ease; }
-    #__demo .caption.on { opacity: 1; transform: translate(-50%, 0); }
-    #__demo .caption .step { background: ${ACCENT}; color: #1a1300; font-weight: 800; font-size: 15px;
-      border-radius: 999px; padding: 6px 13px; letter-spacing: .04em; }
-    #__demo .caption .text { font-size: 20px; font-weight: 600; letter-spacing: .01em; }
     #__demo .notice { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -40%);
       background: rgba(11,18,32,.95); color: #fff; padding: 22px 34px; border-radius: 16px;
       font-size: 22px; font-weight: 600; text-align: center; opacity: 0; max-width: 620px;
@@ -56,7 +48,6 @@
   const root = document.createElement("div");
   root.id = "__demo";
   root.innerHTML = `<style>${css}</style>
-    <div class="caption"><span class="step"></span><span class="text"></span></div>
     <div class="notice"></div>
     <div class="speed"></div>
     <div class="tick"></div>
@@ -76,7 +67,6 @@
   else document.addEventListener("readystatechange", watch, { once: true });
 
   const cursor = root.querySelector(".cursor");
-  const caption = root.querySelector(".caption");
   const notice = root.querySelector(".notice");
   const speed = root.querySelector(".speed");
   const tick = root.querySelector(".tick");
@@ -120,17 +110,6 @@
       root.appendChild(dot);
       setTimeout(() => dot.remove(), 600);
     },
-    caption(step, text) {
-      if (!text) {
-        caption.classList.remove("on");
-        store("demo-caption", null);
-        return;
-      }
-      caption.querySelector(".step").textContent = step;
-      caption.querySelector(".text").textContent = text;
-      caption.classList.add("on");
-      store("demo-caption", [step, text]);
-    },
     ring(rect, label, below) {
       const ring = document.createElement("div");
       ring.className = "ring";
@@ -147,7 +126,6 @@
       }
       root.appendChild(ring);
       requestAnimationFrame(() => ring.classList.add("on"));
-      return ring;
     },
     clearRings() {
       for (const ring of root.querySelectorAll(".ring")) {
@@ -177,6 +155,31 @@
       flip = !flip;
       tick.style.background = flip ? "rgba(0,0,0,.02)" : "rgba(0,0,0,.03)";
     },
+    // Scrolls `el` into the middle of its scroll container, smoothly; true
+    // when it is in view already, so no scroll starts.
+    show(el) {
+      const r = el.getBoundingClientRect();
+      const view = { top: 70, bottom: innerHeight - 120 };
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const s = getComputedStyle(p).overflowY;
+        if (
+          (s === "auto" || s === "scroll") &&
+          p.scrollHeight > p.clientHeight
+        ) {
+          // Scroll only this container: scrollIntoView also moves the page.
+          const pr = p.getBoundingClientRect();
+          const top = Math.max(view.top, pr.top + 10);
+          const bottom = Math.min(view.bottom, pr.bottom - 10);
+          if (r.top >= top && r.bottom <= bottom) return true;
+          const delta = r.top + r.height / 2 - (top + bottom) / 2;
+          p.scrollTo({ top: p.scrollTop + delta, behavior: "smooth" });
+          return false;
+        }
+      }
+      if (r.top >= 0 && r.bottom <= innerHeight) return true;
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      return false;
+    },
     // The screen path, for a browser tool: the cursor glides to the element
     // like a hand, then clicks it when it lands, so the video shows the move
     // before the page changes. `target` is a CSS selector or an element.
@@ -185,19 +188,10 @@
       demo.ripple(x, y);
       synthetic = true;
       try {
-        const at = {
-          bubbles: true,
-          cancelable: true,
-          composed: true,
-          view: window,
-        };
-        Object.assign(at, { clientX: x, clientY: y, button: 0 });
-        const pointer = {
-          ...at,
-          pointerId: 1,
-          isPrimary: true,
-          pointerType: "mouse",
-        };
+        const at = { bubbles: true, cancelable: true, composed: true };
+        Object.assign(at, { view: window, clientX: x, clientY: y, button: 0 });
+        const pointer = { ...at, pointerId: 1, isPrimary: true };
+        pointer.pointerType = "mouse";
         el.dispatchEvent(new PointerEvent("pointerdown", pointer));
         el.dispatchEvent(new MouseEvent("mousedown", at));
         el.focus?.({ preventScroll: true });
@@ -223,13 +217,8 @@
         demo.move(x, y, ms);
         await new Promise((done) => setTimeout(done, ms + 60));
       }
-      el.dispatchEvent(
-        new PointerEvent("pointerover", {
-          bubbles: true,
-          clientX: x,
-          clientY: y,
-        }),
-      );
+      const over = { bubbles: true, clientX: x, clientY: y };
+      el.dispatchEvent(new PointerEvent("pointerover", over));
       return [el, x, y];
     },
     follow() {
@@ -278,6 +267,4 @@
 
   const at = store("demo-cursor");
   if (at) place(at);
-  const shown = store("demo-caption");
-  if (shown) demo.caption(shown[0], shown[1]);
 })();

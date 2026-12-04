@@ -5,7 +5,7 @@ from datetime import datetime
 import pytest
 import screen
 from conftest import marks
-from work import untaken
+from work import Frame, untaken
 
 
 @pytest.fixture
@@ -70,7 +70,7 @@ def test_a_creation_time_in_utc_sets_the_start(tmp_path):
     assert start == made
 
 
-INSIDE = [("a", 0.0), ("b", 0.5), ("c", 3.0), ("d", 3.2)]
+INSIDE = [Frame("a", 0.0), Frame("b", 0.5), Frame("c", 3.0), Frame("d", 3.2)]
 
 
 def test_a_still_gap_keeps_a_short_pause():

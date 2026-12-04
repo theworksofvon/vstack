@@ -1,9 +1,7 @@
-import os
-import time
+from pathlib import Path
 
 import kit
 import pytest
-import work
 
 GOOD = 'from kit import scene\n\n@scene("01")\ndef first(d):\n    pass\n'
 
@@ -24,47 +22,51 @@ def test_a_broken_scene_file_does_not_stop_the_others(out):
 
 def test_a_full_record_stops_on_a_broken_scene_file(out):
     with pytest.raises(SystemExit, match="scene_02.py"):
-        kit.record(out, None)
+        kit.record(out, None, scale=1)
 
 
-@pytest.fixture
-def signed_in(tmp_path, monkeypatch):
-    monkeypatch.setattr(work, "ROOT", tmp_path / "cache")
-    (tmp_path / "login.txt").write_text("http://localhost:3000/")
-    (tmp_path / "state.json").write_text("{}")
-    renewals = []
+@pytest.fixture(scope="module")
+def chromium():
+    from playwright.sync_api import sync_playwright
 
-    def silent(out, url):
-        renewals.append(url)
-        (out / "renewed").touch()
-        return True
-
-    monkeypatch.setattr(kit, "_silent", silent)
-    return renewals
+    with sync_playwright() as p:
+        if not Path(p.chromium.executable_path).exists():
+            pytest.skip("Chromium is not downloaded")
 
 
-def test_a_recent_renewal_is_not_repeated(tmp_path, signed_in):
-    kit.refresh(tmp_path)
-    kit.refresh(tmp_path)
+SCENES = """from kit import scene
 
-    assert len(signed_in) == 1
+@scene("01")
+def first(d):
+    d.page.set_content("<p>one</p>")
+
+@scene("02")
+def broken(d):
+    d.page.set_content("<p>two</p>")
+    raise RuntimeError("the button is gone")
+
+@scene("03")
+def third(d):
+    d.page.set_content("<p>three</p>")
+"""
 
 
-def test_a_saved_recording_does_not_count_as_a_renewal(tmp_path, signed_in):
-    kit.refresh(tmp_path)
-    old = time.time() - kit.FRESH - 1
-    os.utime(tmp_path / "renewed", (old, old))
-    (tmp_path / "state.json").write_text("{}")
+def test_each_scene_that_ran_gets_a_shot_and_the_others_keep_theirs(tmp_path, chromium):
+    (tmp_path / "scenes.py").write_text(SCENES)
+    (tmp_path / "shots").mkdir()
+    (tmp_path / "shots" / "03.png").write_bytes(b"the good shot")
 
-    kit.refresh(tmp_path)
+    with pytest.raises(RuntimeError, match="the button is gone"):
+        kit.record(tmp_path, ["01", "02", "03"], scale=1)
 
-    assert len(signed_in) == 2
+    for ran in ["01", "02"]:
+        assert (tmp_path / "shots" / f"{ran}.png").read_bytes().startswith(b"\x89PNG")
+    assert (tmp_path / "shots" / "03.png").read_bytes() == b"the good shot"
 
 
-def test_record_stops_when_the_sign_in_ran_out(tmp_path, monkeypatch):
-    monkeypatch.setattr(work, "ROOT", tmp_path / "cache")
-    (tmp_path / "login.txt").write_text("http://localhost:3000/")
-    monkeypatch.setattr(kit, "_silent", lambda out, url: False)
+def test_a_record_with_no_scene_takes_no_shot(tmp_path, chromium):
+    (tmp_path / "scenes.py").write_text("")
 
-    with pytest.raises(SystemExit, match="demo login"):
-        kit.refresh(tmp_path)
+    kit.record(tmp_path, None, scale=1)
+
+    assert not (tmp_path / "shots").exists()
