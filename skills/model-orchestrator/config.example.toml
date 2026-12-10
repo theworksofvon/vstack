@@ -34,12 +34,13 @@ implementer = "glm-flash"
 reviewer = "terra"
 
 # Aliases keep profiles stable while concrete model IDs move underneath.
-# Every ID below answered a one-word prompt through its CLI on 2026-10-03.
+# Every ID below answered a one-word prompt through its CLI on 2026-10-03,
+# except claude-fable-5-2, checked on 2026-12-09.
 # Inside T3 Code the live catalog from orchestrator_capabilities wins over
 # this table. Elsewhere, check `claude --help`, `codex --help`, and
 # `opencode models` when these names go stale.
 [models]
-fable = { model = "claude-fable-5-1", provider = "claude" }
+fable = { model = "claude-fable-5-2", provider = "claude" }
 opus = { model = "claude-opus-5-5", provider = "claude" }
 sonnet = { model = "claude-sonnet-5-5", provider = "claude" }
 haiku = { model = "claude-haiku-4-5", provider = "claude" }
@@ -62,9 +63,25 @@ kimi = { model = "opencode-go/kimi-k2.7-code", provider = "opencode" }
 #             when [pricing] has a rate card. -o writes the final message.
 #   opencode: JSONL events; step_finish carries tokens and cost.
 [providers]
-claude = "claude -p --output-format json --model {model} --permission-mode acceptEdits"
-codex = "codex exec --json -m {model} -s workspace-write --skip-git-repo-check -o {run_dir}/last-message.md"
+claude = "claude -p --output-format json --model {model} {effort_flag} --permission-mode acceptEdits"
+codex = "codex exec --json -m {model} {effort_flag} -s workspace-write --skip-git-repo-check -o {run_dir}/last-message.md"
 opencode = "opencode run --format json --pure -m {model}"
+
+# Effort per role, from Anthropic's Fable 5.2 prompting guide: plan at
+# medium, and run long unattended work at high. To go back to each CLI's own
+# default, delete a line here, or pass `--effort default` (or another level)
+# to one `mo run-stage`. Levels: low, medium, high, xhigh, max.
+[effort]
+planner = "medium"
+implementer = "high"
+reviewer = "high"
+
+# How each CLI takes an effort level; {effort_flag} in [providers] marks
+# where it goes. Codex has no "max". opencode has no effort flag, so its
+# stages run at the model's default and the ledger records no effort.
+[effort_flags]
+claude = "--effort {effort}"
+codex = "-c model_reasoning_effort={effort}"
 
 # Rate cards, used only when a provider reports tokens but not cost. Fill
 # from the current price list; leave empty to record cost as "unavailable".
