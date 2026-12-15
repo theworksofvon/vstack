@@ -197,7 +197,7 @@ h3 svg { color: var(--secondary) }
 a { color: var(--accent); font-weight: 550; text-decoration: none }
 a:hover { text-decoration: underline }
 a.button:hover { text-decoration: none }
-textarea, #models { display: block; width: 100%; margin: 8px 0 12px; border: 1px solid var(--control); border-radius: 10px; padding: 10px 12px; min-height: 44px; resize: vertical; background: var(--surface) }
+textarea, #models, #machine { display: block; width: 100%; margin: 8px 0 12px; border: 1px solid var(--control); border-radius: 10px; padding: 10px 12px; min-height: 44px; resize: vertical; background: var(--surface) }
 #closeForm { margin: 16px 0 }
 .error { color: var(--high); background: var(--rose); border-radius: 10px; padding: 12px 16px }
 #error { margin-bottom: 12px }
@@ -218,6 +218,11 @@ fieldset { margin: 20px 0; padding: 0; border: 0; display: grid; gap: 8px; min-w
 .choice:has(:checked) { border-color: var(--accent); background: var(--selected) }
 .choice input { flex: none; width: 16px; height: 16px; accent-color: var(--blue); margin: 2px 0 }
 .choice small { display: block; margin-top: 2px }
+.machine { display: inline-flex; align-items: center; gap: 4px }
+.machine svg { width: 16px; height: 16px }
+.machines { display: inline-flex; gap: 2px; color: var(--muted, inherit) }
+.machines svg { width: 16px; height: 16px }
+.online { color: var(--green, #1a7f37) } .offline { color: var(--red, #c62828) }
 .preview { margin: 16px 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; border-block: 1px solid var(--line) }
 .preview details { grid-area: 1 / 1 / 2 / 3; min-width: 0 }
 .preview button { grid-area: 1 / 2; z-index: 1 }
@@ -373,6 +378,9 @@ fieldset { margin: 20px 0; padding: 0; border: 0; display: grid; gap: 8px; min-w
       <label class="choice"><input type="radio" name="mode" value="fix" checked><span><b>Fix</b><small>Find the cause and fix it.</small></span></label>
       <label class="choice"><input type="radio" name="mode" value="investigate"><span><b>Investigate</b><small>Find the cause and propose a fix. Change nothing.</small></span></label>
     </fieldset>
+    <label for="machine">Run on</label>
+    <select id="machine"></select>
+    <p class="muted row" id="machineState"></p>
     <label for="models">Provider and model</label>
     <select id="models"></select>
     <p class="error" role="alert" id="modelError" hidden></p>
@@ -412,8 +420,15 @@ const paths = {
   'claude-code': 'M12 2v20M2 12h20M7 3.4l10 17.2M3.4 7l17.2 10M3.4 17l17.2-10M7 20.6 17 3.4',
   codex: 'M12 2l9 5v10l-9 5-9-5V7zM9 9l3 3-3 3m5 0h2',
   opencode: 'M4 3h16v18H4zM9 9h6v7H9z',
-  antigravity: 'M2 17C10 17 7 5 12 5s2 12 10 12'
+  antigravity: 'M2 17C10 17 7 5 12 5s2 12 10 12',
+  linux: 'M12 3c-2.5 0-3.8 2-3.8 4.6 0 1.2-.4 2.2-1.3 3.4C5.7 12.6 5 14.6 5 16.4 5 19 7.7 21 12 21s7-2 7-4.6c0-1.8-.7-3.8-1.9-5.4-.9-1.2-1.3-2.2-1.3-3.4C15.8 5 14.5 3 12 3ZM9.5 12.5c-.6 1-1 2.3-1 3.5 0 2 1.6 3 3.5 3s3.5-1 3.5-3c0-1.2-.4-2.5-1-3.5M10.5 7.5h.01M13.5 7.5h.01M11 9.5l1 .8 1-.8M6 21l3-1.5M18 21l-3-1.5',
+  apple: 'M16.4 12.6c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7s-1.6-.7-2.6-.7c-1.4 0-2.6.8-3.3 2-1.4 2.4-.4 6 1 8 .7 1 1.5 2 2.5 2s1.4-.6 2.6-.6 1.5.6 2.6.6 1.7-1 2.4-2c.8-1.1 1.1-2.2 1.1-2.2s-2.1-.8-2.1-3.1ZM14.5 5.5c.5-.7.9-1.6.8-2.5-.8 0-1.8.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.8-.4 2.3-1.1Z',
+  windows: 'M3 5.5 11 4.4V11H3zM13 4.1 21 3v8h-8zM3 13h8v6.6L3 18.5zM13 13h8v8l-8-1.1z'
 };
+const platformLabels = {macos: 'macOS', linux: 'Linux', wsl: 'Linux (WSL)', windows: 'Windows'};
+const platformIcon = p => icon({macos: 'apple', linux: 'linux', wsl: 'linux', windows: 'windows'}[p] || 'console');
+const machineTag = (name, platform) =>
+  `<span class="machine" title="${escapeHTML(platformLabels[platform] || 'Unknown system')}">${platformIcon(platform)}${escapeHTML(name)}</span>`;
 function icon(name) {
   return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
 }
@@ -505,6 +520,7 @@ function reportRow(r) {
     <span class="row">${severity(r.severity)} <code>#${r.id}</code> ${r.status === 'closed' ? '· Closed' : ''}<span class="end">${when(r.last_seen)}</span></span>
     <strong>${escapeHTML(r.title)}</strong>
     <span class="row">${icon('folder')}<span class="ellipsis">${escapeHTML(r.repo || 'No repo')}</span>
+      <span class="machines" title="${escapeHTML((r.machines || []).join(', '))}">${(r.machines || []).map(m => platformIcon((r.machine_platforms || {})[m])).join('')}</span>
       <span class="end"></span>${icon('eye')} ${r.sightings} <span class="sr">sightings</span>
     </span>
   </button></li>`;
@@ -603,12 +619,12 @@ function renderDetail(r) {
     ${r.threads.length ? `<section class="ruled"><h3>${icon('thread')}Agent threads</h3>
       <ul>${r.threads.map(t => `<li class="row wrap thread">
         <strong>${escapeHTML(capitalize(t.mode))}</strong>
-        <small>${escapeHTML(t.provider)} · ${escapeHTML(t.model)}</small>${when(t.started_at)}
+        <small>${escapeHTML(t.provider)} · ${escapeHTML(t.model)}</small>${t.machine ? `<small>${machineTag(t.machine, machinePlatform(t.machine))}</small>` : ''}${when(t.started_at)}
         <span class="end">${threadLink(t)}</span></li>`).join('')}</ul></section>` : ''}
     <section class="ruled"><h3>${icon('eye')}Sightings <span class="count">${sightings.length}</span></h3>
       <ol class="timeline">${sightings.map(s => `<li>
         <span class="avatar">${agentIcon(s.agent)}</span>
-        <div class="row wrap"><strong>${agentName(s.agent)}</strong><small>on ${escapeHTML(s.machine)}</small>
+        <div class="row wrap"><strong>${agentName(s.agent)}</strong><small>on ${machineTag(s.machine, s.platform)}</small>
           <span class="end">${when(s.seen_at)}</span></div>
         <code>${escapeHTML(s.cwd)}</code>
         ${s.detail && s.detail !== r.detail ? `<details><summary>Sighting details</summary><pre>${escapeHTML(s.detail)}</pre></details>` : ''}
@@ -654,6 +670,7 @@ async function refresh() {
   $('refresh').firstElementChild.classList.add('spin');
   try {
     const {reports: rows, summary} = await api('reports?status=all');
+    loadFleet();
     if (request !== listRequest) return;
     rows.sort((a,b) => b.sightings - a.sightings || Date.parse(b.last_seen) - Date.parse(a.last_seen));
     // Keep focus and the screen reader's place across unchanged refreshes.
@@ -756,8 +773,33 @@ async function copyText(text, label) {
 }
 
 let target, models = [], launching = false, promptRequest = 0;
+let fleet = new Map();
 const mode = () => $('modes').querySelector(':checked').value;
-const promptFor = (id, choice) => api(`reports/${id}/prompt?mode=${choice}`);
+const machine = () => $('machine').value;
+const promptFor = (id, choice, where = '') =>
+  api(`reports/${id}/prompt?mode=${choice}&machine=${encodeURIComponent(where)}`);
+const machinePlatform = name => fleet.get(name)?.platform
+  || current?.sightings_list?.find(s => s.machine === name)?.platform;
+const machineReady = name => !fleet.size || fleet.get(name)?.online !== false;
+
+async function loadFleet() {
+  try {
+    const data = await api('machines');
+    fleet = new Map(data.machines.map(m => [m.machine, m]));
+  } catch { /* the list still works without machine status */ }
+}
+
+function showMachine() {
+  const name = machine();
+  if (!name) return $('machineState').replaceChildren();
+  const info = fleet.get(name);
+  const where = machineTag(name, machinePlatform(name));
+  $('machineState').innerHTML = info?.hub
+    ? `${where}<span>· this hub starts the thread itself</span>`
+    : machineReady(name)
+      ? `${where}<span class="online">· worker online</span>`
+      : `${where}<span class="offline">· worker offline: run <code>agent-report service install</code> there</span>`;
+}
 
 $('copy').onclick = async () => {
   const id = current.id;
@@ -774,7 +816,8 @@ function launchControls() {
   $('models').disabled = launching || !models.length;
   $('agent').querySelector('header button').disabled = launching;
   $('copyPreview').disabled = !$('prompt').textContent;
-  $('launch').disabled = launching || !$('prompt').textContent || !models.length;
+  $('machine').disabled = launching;
+  $('launch').disabled = launching || !$('prompt').textContent || !models.length || !machineReady(machine());
   $('launch').innerHTML = launching ? '<span class="spin">' + icon('refresh') + '</span>Starting thread…' : icon('spark') + 'Launch in T3 Code';
 }
 
@@ -792,7 +835,7 @@ async function loadPrompt() {
   error('launchError');
   launchControls();
   try {
-    const data = await promptFor(target.id, mode());
+    const data = await promptFor(target.id, mode(), machine());
     if (request === promptRequest) showPrompt(data);
   } catch (err) {
     if (request !== promptRequest) return;
@@ -809,6 +852,12 @@ async function openAgent() {
   $('success').hidden = true;
   $('preview').open = false;
   $('modes').querySelector('[value=fix]').checked = true;
+  await loadFleet();
+  // Newest sighting last, so the default is the machine that saw it most recently.
+  const seen = [...new Set(target.sightings_list.map(s => s.machine).reverse())];
+  $('machine').replaceChildren(...seen.map((name, i) =>
+    new Option(name + (machineReady(name) ? '' : ' (offline)'), name, i === 0, i === 0)));
+  showMachine();
   $('models').replaceChildren(new Option('Loading models…'));
   models = [];
   error('modelError');
@@ -830,18 +879,19 @@ async function openAgent() {
 $('launch').onclick = async () => {
   const {provider, model} = models[$('models').value];
   const choice = mode();
+  const where = machine();
   launching = true;
   launchControls();
   error('launchError');
-  $('modalNotice').textContent = 'This can take up to 20 seconds.';
+  $('modalNotice').textContent = `Starting the thread on ${where}. This can take up to 40 seconds.`;
   try {
-    const latest = await promptFor(target.id, choice);
+    const latest = await promptFor(target.id, choice, where);
     if (latest.prompt !== $('prompt').textContent || 'Project · ' + latest.project_path !== $('path').textContent) {
       showPrompt(latest);
       $('preview').open = true;
       throw new Error('The report changed. Review the updated prompt before you launch.');
     }
-    const thread = await api(`reports/${target.id}/launch`, {mode: choice, provider, model});
+    const thread = await api(`reports/${target.id}/launch`, {mode: choice, provider, model, machine: where});
     $('setup').hidden = true;
     $('success').hidden = false;
     $('success').innerHTML = `<strong role="status">Thread started</strong>${threadLink(thread, true)}`;
@@ -858,6 +908,7 @@ $('launch').onclick = async () => {
 $('agent').oncancel = event => { if (launching) event.preventDefault(); };
 $('fix').onclick = openAgent;
 $('modes').onchange = loadPrompt;
+$('machine').onchange = () => { showMachine(); loadPrompt(); };
 $('copyPreview').onclick = () => copyText($('prompt').textContent, 'Prompt');
 $('keys').onclick = () => $('shortcuts').showModal();
 document.querySelectorAll('dialog').forEach(dialog => {

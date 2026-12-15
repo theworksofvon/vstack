@@ -65,15 +65,35 @@ Other commands: `agent-report list --all`, `list --closed`,
 
 ## Hand a report to an agent
 
-`agent-report launch ID --mode fix` starts a T3 Code thread that works on the
-report, in the repo of its last sighting, and prints the thread link.
+`agent-report launch ID --mode fix` starts a T3 Code thread on this machine,
+in the repo of this machine's last sighting, and prints the thread link.
 `--mode investigate` finds the cause and proposes a fix without a change. The
 default model is Codex `gpt-6.3-astra`; pass `--provider claudeAgent --model
 claude-opus-5-5` for Claude. `agent-report prompt ID --mode fix` prints the
 prompt without a launch, for any other chat.
 
-## Dashboard
+## Dashboard and hub
 
 `agent-report serve --open` runs the dashboard on http://127.0.0.1:8765. It
 lists, closes, and reopens reports, changes severity, and launches a thread
 on a report. It listens on loopback only and refuses writes from other sites.
+
+One always-on machine can be the hub for every machine:
+
+1. On the hub: `agent-report hub init --host <its tailnet name>`, then
+   `agent-report service install`. Put the dashboard on the tailnet, for
+   example with `tailscale serve --bg --https 8443 http://127.0.0.1:8765`.
+2. On each other machine:
+   `<run "agent-report hub token" on the hub> | agent-report hub join <hub URL>`,
+   then `agent-report service install`. Joining sends the open reports that
+   the machine already has.
+
+A machine that joined a hub reads and writes the hub's reports with every
+command, so a report has one number everywhere. Its worker sends reports
+that were queued while the hub was down, and starts the threads that the hub
+dashboard asks for. A thread always runs on the machine you pick in the
+dashboard, which defaults to the machine that saw the problem last.
+
+`agent-report hub status` shows the role, the hub, and the queue.
+`agent-report service status` shows what runs. `agent-report hub leave`
+returns a machine to its own reports.
