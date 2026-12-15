@@ -23,6 +23,7 @@ except ModuleNotFoundError:  # pragma: no cover - Python 3.10 fallback
 
 
 ROOT = Path.cwd()
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")
 SENSITIVE = re.compile(r"(?i)(api[_-]?key|token|secret|password|authorization)(\s*[=:]\s*)([^\s,;\"']+)")
 BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
 
@@ -179,10 +180,24 @@ def command_for(args, config: dict) -> str | None:
     return provider.get("command") if isinstance(provider, dict) else None
 
 
+def effort_for(args, config: dict) -> str | None:
+    """--effort wins over [effort] for the role. None, or "default", leaves the CLI's own default."""
+    effort = args.effort or (config.get("effort", {}).get(args.role) if args.role else None)
+    if effort in (None, "", "default"): return None
+    if effort not in EFFORT_LEVELS: raise RuntimeError(f"Unknown effort {effort!r}; use one of {', '.join(EFFORT_LEVELS)}, or default")
+    return effort
+
+
+def effort_flag(provider: str, effort: str | None, config: dict) -> str:
+    template = config.get("effort_flags", {}).get(provider)
+    return template.replace("{effort}", shlex.quote(effort)) if effort and template else ""
+
+
 def run_stage(args) -> int:
     root = Path(args.root).resolve(); orch, _ = paths(root); config = load_config(root)
     try:
         profile, role_alias = resolve_role(config, args.profile, args.role)
+        effort = effort_for(args, config)
     except RuntimeError as e:
         print(str(e), file=sys.stderr); return 2
     requested_model = args.model or role_alias
@@ -192,6 +207,9 @@ def run_stage(args) -> int:
     if not provider:
         print("No provider: pass --provider, or give the model alias a provider in [models]", file=sys.stderr); return 2
     args.provider = provider
+    flag = effort_flag(provider, effort, config)
+    if effort and not flag:
+        print(f"No [effort_flags] entry for provider {provider!r}; running at its default effort", file=sys.stderr); effort = None
     run_id = args.run_id or uuid.uuid4().hex[:12]
     run_dir = orch / "runs" / run_id; raw_dir = run_dir / "raw"; raw_dir.mkdir(parents=True, exist_ok=True)
     checkpoint = run_dir / "checkpoint.json"
@@ -213,6 +231,10 @@ def run_stage(args) -> int:
         # shell-quoted because run_dir and input_file are filesystem paths.
         for key, value in values.items():
             command = command.replace("{" + key + "}", shlex.quote(value))
+        # The flag is a command fragment, already quoted, so it is not quoted
+        # again. A command without the placeholder, such as one from a config
+        # written before efforts existed, gets the flag at its end.
+        command = command.replace("{effort_flag}", flag) if "{effort_flag}" in command else f"{command} {flag}" if flag else command
         proc = subprocess.run(command, input=packet, text=True, capture_output=True, timeout=args.timeout, shell=True, cwd=root, env=os.environ.copy())
         exit_code = proc.returncode; out = redact(proc.stdout); err = redact(proc.stderr)
     except subprocess.TimeoutExpired as e:
@@ -226,7 +248,7 @@ def run_stage(args) -> int:
     if parsed.get("message") and not message_file.exists(): message_file.write_text(parsed["message"], encoding="utf-8")
     usage = parsed["usage"]; provider_cost = parsed["provider_cost_usd"]; estimate_usd = None if provider_cost is not None else estimate(usage, resolved_model or "", config)
     status = "exact" if provider_cost is not None else "estimated" if estimate_usd is not None else "unavailable"
-    record = {"task_id": args.task_id, "run_id": run_id, "stage": args.stage, "profile": profile, "role": args.role, "provider": args.provider, "requested_model": requested_model, "resolved_model": resolved_model, "session_id": parsed["request_id"], "started_at": started, "ended_at": now(), "duration_seconds": round(time.monotonic() - start, 4), "api_duration_seconds": parsed["api_duration_seconds"], **usage, "provider_cost_usd": provider_cost, "rate_card_estimate_usd": estimate_usd, "cost_status": status, "exit_code": exit_code, "success": exit_code == 0, "raw_output_path": str(raw_out.relative_to(root)), "error_path": str(raw_err.relative_to(root)), "parsed_json": has_json, "cli_version": args.cli_version, "message_path": str(message_file.relative_to(root)) if message_file.exists() else None}
+    record = {"task_id": args.task_id, "run_id": run_id, "stage": args.stage, "profile": profile, "role": args.role, "provider": args.provider, "requested_model": requested_model, "resolved_model": resolved_model, "effort": effort, "session_id": parsed["request_id"], "started_at": started, "ended_at": now(), "duration_seconds": round(time.monotonic() - start, 4), "api_duration_seconds": parsed["api_duration_seconds"], **usage, "provider_cost_usd": provider_cost, "rate_card_estimate_usd": estimate_usd, "cost_status": status, "exit_code": exit_code, "success": exit_code == 0, "raw_output_path": str(raw_out.relative_to(root)), "error_path": str(raw_err.relative_to(root)), "parsed_json": has_json, "cli_version": args.cli_version, "message_path": str(message_file.relative_to(root)) if message_file.exists() else None}
     append_record(root, record)
     checkpoint.write_text(json.dumps({"run_id": run_id, "stage": args.stage, "status": "success" if exit_code == 0 else "failed", "recorded_at": record["ended_at"], "record": record}, indent=2))
     print(json.dumps(record, indent=2))
@@ -295,7 +317,7 @@ def profiles_cmd(args) -> int:
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="mo"); p.add_argument("--root", default=".")
     sub = p.add_subparsers(dest="cmd", required=True)
-    r = sub.add_parser("run-stage"); r.add_argument("--task-id", required=True); r.add_argument("--stage", required=True); r.add_argument("--provider"); r.add_argument("--model"); r.add_argument("--profile"); r.add_argument("--role", choices=["planner", "implementer", "reviewer"]); r.add_argument("--run-id"); r.add_argument("--input"); r.add_argument("--command"); r.add_argument("--timeout", type=float, default=1800); r.add_argument("--cli-version"); r.add_argument("--resume", action="store_true"); r.set_defaults(fn=run_stage)
+    r = sub.add_parser("run-stage"); r.add_argument("--task-id", required=True); r.add_argument("--stage", required=True); r.add_argument("--provider"); r.add_argument("--model"); r.add_argument("--profile"); r.add_argument("--role", choices=["planner", "implementer", "reviewer"]); r.add_argument("--effort", help="low, medium, high, xhigh, max, or default; overrides [effort] for this stage"); r.add_argument("--run-id"); r.add_argument("--input"); r.add_argument("--command"); r.add_argument("--timeout", type=float, default=1800); r.add_argument("--cli-version"); r.add_argument("--resume", action="store_true"); r.set_defaults(fn=run_stage)
     rc = sub.add_parser("record", help="ledger a stage run by another transport"); rc.add_argument("--task-id", required=True); rc.add_argument("--stage", required=True); rc.add_argument("--role", choices=["planner", "implementer", "reviewer"]); rc.add_argument("--provider", required=True); rc.add_argument("--model", required=True); rc.add_argument("--transport", default="t3-delegate"); rc.add_argument("--run-id"); rc.add_argument("--input"); rc.add_argument("--output"); rc.add_argument("--session-id"); rc.add_argument("--duration", type=float); rc.add_argument("--input-tokens", type=int); rc.add_argument("--output-tokens", type=int); rc.add_argument("--cost-usd", type=float); rc.add_argument("--failed", dest="success", action="store_false"); rc.set_defaults(fn=record_stage)
     pr = sub.add_parser("profiles"); pr.set_defaults(fn=profiles_cmd)
     u = sub.add_parser("usage"); u.add_argument("--by-model", action="store_true"); u.add_argument("--by-stage", action="store_true"); u.set_defaults(fn=lambda a: (print(json.dumps(summarize(read_ledger(Path(a.root)), "resolved_model" if a.by_model else "stage" if a.by_stage else None), indent=2)) or 0))

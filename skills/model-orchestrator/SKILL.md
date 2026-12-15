@@ -36,9 +36,17 @@ the profile to concrete models, in T3 from the catalog and elsewhere with
 `mo profiles`, and report the resolution before delegating anything. Never
 hardcode a model in a prompt or packet.
 
-For a small, well-defined change, one capable agent and a light review is
-enough. Use the full pipeline for long-running or high-risk work.
-Parallelize only independent discovery or review; serialize edits.
+`[effort]` in the same file sets the effort level for each role: by
+default `medium` for the planner and `high` for the implementer and
+reviewer. `mo run-stage --effort <level>` overrides it for one stage, and
+`--effort default` leaves the CLI's own default. The ledger records the
+effort each stage ran at.
+
+Every stage is a model call with its own context, so the relay costs several
+times what one agent costs. For a small, well-defined change, one capable
+agent and a single final review is enough. Use the full pipeline for
+long-running or high-risk work, or when the user asks for cross-model
+review. Parallelize only independent discovery or review; serialize edits.
 
 ### 1. Discover
 
@@ -68,6 +76,15 @@ the smallest coherent change, preserves unrelated user work, and reports
 every changed file and command. A lower-cost implementer is right only when
 the plan and acceptance criteria are concrete.
 
+Say who owns the code in the packet, because current Claude models act on
+it. By default the user owns it: the implementer changes only what the plan
+names, and any consolidation of duplicated code is a plan step, not a
+judgement call. Only when the user asks for restructuring, add "You are the
+owner and long-term maintainer of this codebase, and its design is up to
+you." That sentence makes Claude consolidate and fix nearby code on its
+own, at about 70 to 80 percent more output tokens, and a scope rule
+elsewhere in the packet does not cancel it.
+
 ### 5. Test
 
 Narrowest relevant checks first, then broader ones proportional to risk.
@@ -76,8 +93,10 @@ Capture exact commands and results. Distinguish "not run", "blocked", and
 
 ### 6. Review
 
-Give the reviewer the approved plan, acceptance criteria, diff, test
-results, and relevant context, never private reasoning. Ask for findings
+Review once, on the finished change. Give the reviewer the approved plan,
+acceptance criteria, the diff itself, test results, and relevant context,
+never private reasoning. The implementer's summary is not a substitute for
+the diff: it often leaves out small changes. Ask for findings
 ranked by severity with file and line evidence and concrete fixes, covering
 correctness, regressions, security and privacy, maintainability, tests, and
 scope drift.
@@ -85,9 +104,11 @@ scope drift.
 ### 7. Repair and verify
 
 Actionable findings go back to the implementer; design-level issues go back
-to the planner. Re-run tests and an independent review when changes are
-material. `max_repair_cycles` in the config caps the loop; surface repeated
-disagreement to the user.
+to the planner. After a repair, re-run the tests and check each finding
+against the new diff. Run a second independent review only when the repair
+changed the design or touched files the findings did not name; reviewing
+every repair adds cost without catching more. `max_repair_cycles` in the
+config caps the loop; surface repeated disagreement to the user.
 
 ## Operating rules
 
@@ -109,11 +130,17 @@ disagreement to the user.
   `estimated` when computed from a rate card, `unavailable` otherwise.
 - The user decides scope changes, destructive operations, external
   messages, deployments, merges, and budget overruns. Pause there and only
-  there.
+  there. Stages, test runs, and repairs inside the approved plan need no
+  approval.
+- When a stage hits an ordinary obstacle (a failed command, a timeout, an
+  empty result), diagnose it and continue. Stop only at a deliberate
+  blocker such as withheld access or a guarded file, and report it.
 
 ## Completion report
 
-Selected roles and models and why; completed stages; files changed; test
+Write it for a reader who saw none of the stages: key result first, and no
+terms invented during the run. Cover selected roles and models and why;
+completed stages; files changed; test
 and review outcome; remaining risks; usage and cost with their status; and
 the next user decision, if any. Do not claim cross-model execution happened
 unless the ledger shows it.

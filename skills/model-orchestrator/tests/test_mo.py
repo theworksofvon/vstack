@@ -111,6 +111,31 @@ output_per_1m = 2.0
         d = run(self.root, "dashboard", "--write-only"); self.assertEqual(d.returncode, 0); self.assertIn("dashboard.html", d.stdout)
         self.assertIn('"stages": 1', (self.root / ".orchestrator" / "dashboard.html").read_text())
 
+    def test_role_effort_reaches_the_command_and_can_be_overridden(self):
+        config = self.root / ".orchestrator" / "config.toml"
+        config.write_text(config.read_text() + '''[effort]
+planner = "medium"
+implementer = "high"
+[effort_flags]
+echoer = "--effort {effort}"
+''')
+        args = ("run-stage", "--task-id", "T", "--stage", "implement", "--role", "implementer", "--command", "echo '{}'; echo {effort_flag} >&2")
+        row = json.loads(run(self.root, *args).stdout); self.assertEqual(row["effort"], "high")
+        self.assertEqual((self.root / row["error_path"]).read_text().strip(), "--effort high")
+        row = json.loads(run(self.root, *args, "--effort", "low").stdout); self.assertEqual(row["effort"], "low")
+        row = json.loads(run(self.root, *args, "--effort", "default").stdout); self.assertIsNone(row["effort"])
+        self.assertEqual((self.root / row["error_path"]).read_text().strip(), "")
+        # A command without the placeholder still gets the flag, at its end.
+        r = run(self.root, "run-stage", "--task-id", "T", "--stage", "plan", "--role", "planner", "--command", "echo '{}'; echo")
+        row = json.loads(r.stdout); self.assertEqual(row["effort"], "medium")
+        self.assertEqual((self.root / row["raw_output_path"]).read_text().splitlines()[-1], "--effort medium")
+        r = run(self.root, *args, "--effort", "extreme")
+        self.assertEqual(r.returncode, 2); self.assertIn("Unknown effort", r.stderr)
+
+    def test_effort_without_a_provider_flag_runs_at_default(self):
+        r = run(self.root, "run-stage", "--task-id", "T", "--stage", "x", "--provider", "opencode", "--effort", "high", "--command", "echo '{}'")
+        self.assertEqual(r.returncode, 0); self.assertIsNone(json.loads(r.stdout)["effort"]); self.assertIn("No [effort_flags]", r.stderr)
+
     def test_record_ledgers_an_external_stage(self):
         packet = self.root / "packet.md"; packet.write_text("TASK\n- Objective: x\napi_key=hunter2")
         result = self.root / "result.md"; result.write_text("done")

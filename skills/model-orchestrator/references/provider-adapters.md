@@ -4,13 +4,17 @@ This is the CLI transport, for any harness without an app-owned delegation tool:
 
 ## Claude Code
 
-Template: `claude -p --output-format json --model {model} --permission-mode acceptEdits`
+Template: `claude -p --output-format json --model {model} {effort_flag} --permission-mode acceptEdits`
+
+`{effort_flag}` becomes `--effort <level>` from `[effort]` and `[effort_flags]`, or nothing when the stage has no effort set.
 
 The packet goes in on stdin. The single JSON object that comes back carries `result` (the model's answer), `total_cost_usd`, `duration_api_ms`, `session_id`, and `usage` with input, output, and cache token counts. mo.py reads all of these, so Claude stages are recorded as `exact` cost. Add `--json-schema` when a stage must return structured findings. Use `--permission-mode plan` for planner and reviewer stages so they cannot edit files.
 
 ## Codex
 
-Template: `codex exec --json -m {model} -s workspace-write --skip-git-repo-check -o {run_dir}/last-message.md`
+Template: `codex exec --json -m {model} {effort_flag} -s workspace-write --skip-git-repo-check -o {run_dir}/last-message.md`
+
+`{effort_flag}` becomes `-c model_reasoning_effort=<level>`. Codex accepts `low` to `xhigh`, not `max`.
 
 The packet goes in on stdin. `--json` streams one JSONL event per line; mo.py de-duplicates by event id and sums any `usage` objects it finds. `-o` writes the final assistant message to a file inside the run directory, which is the artifact to hand to the next stage. Use `-s read-only` for planner and reviewer stages. Cost is not reported by the CLI, so Codex stages record as `estimated` when `[pricing]` has a rate card for the model and `unavailable` otherwise.
 
@@ -19,6 +23,8 @@ Codex model names change often, and the set differs by login: a ChatGPT subscrip
 ## opencode
 
 Template: `opencode run --format json --pure -m {model}`
+
+opencode has no effort flag, so mo.py runs its stages at the model's default effort and records no effort in the ledger.
 
 The packet goes in on stdin. `--format json` streams JSONL events; the `step_finish` event carries `part.tokens` (input, output, reasoning, cache) and `part.cost`, so opencode stages record as `exact`. mo.py joins the `text` parts into `last-message.md`. `--pure` skips opencode's plugins so a run is just the model. Model IDs take the form `provider/model`, for example `opencode-go/glm-5.3-flash`; `opencode models` lists what the current login can reach. This is the cheap tier for well-specified implementation; keep planning and review on a stronger model.
 

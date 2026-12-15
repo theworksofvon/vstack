@@ -7,6 +7,7 @@ TASK
 - Objective:
 - Non-goals:
 - User constraints:
+- Code ownership: user-owned, change only what the plan names | yours to restructure
 
 REPOSITORY STATE
 - Root / branch / commit:
@@ -46,4 +47,4 @@ Role-specific output:
 - Reviewer: findings first, ranked blocker/high/medium/low; file/line evidence; explicitly say when no findings were found.
 - Repairer: finding-to-change mapping, tests rerun, and any finding that remains unresolved.
 
-Do not pass hidden chain-of-thought or ask a model to reproduce it. Pass conclusions, evidence, decisions, and artifacts instead.
+Do not pass hidden chain-of-thought or ask a model to reproduce it: current Claude models can decline a request to write out their reasoning. Pass conclusions, evidence, decisions, and artifacts instead.
