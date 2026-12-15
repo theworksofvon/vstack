@@ -71,6 +71,7 @@ longer walk-throughs.
 | `model-orchestrator` | relay a task through planner, implementer, and reviewer on different models, via T3 Code delegation or provider CLIs, with a ledger per stage |
 | `skill-forge` | create, move, or remove a skill and wire it into every harness |
 | `system-audit` | find drift on the machine: unpushed work, duplicate clones, toolchain mismatch. Assumes a Mac with Homebrew and repos under one source root; finds its own paths |
+| `agent-report` | agents log environment problems they hit; a dashboard triages them and starts a T3 Code thread on the machine that saw each one. One machine can be the hub for all. `install.sh` puts the CLI on PATH |
 | `writing-for-agents` | how to write documents an agent consumes |
 | `grilling` | stress-test a plan by relentless questioning |
 | `demo-video` | narrated demo video of an app, with spring zooms and captions, in a stock voice or your own cloned one. Records itself in Claude Code; in Cowork and claude.ai it films your screen and finishes the video in the sandbox |

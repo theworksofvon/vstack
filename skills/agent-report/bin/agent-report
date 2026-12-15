@@ -1,0 +1,20 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""agent-report: a log of environment problems that agents hit while they work.
+
+The code is in ../lib/agent_report; `agent-report --help` lists the commands.
+"""
+
+from pathlib import Path
+import sys
+
+# ~/.local/bin holds a symlink to this file, so resolve it to find lib/.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
+
+from agent_report.cli import main  # noqa: E402
+
+if __name__ == "__main__":
+    sys.exit(main())

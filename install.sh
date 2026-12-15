@@ -30,6 +30,22 @@ for skill in "$SKILLS"/*/; do
   done
 done
 
+# A skill's bin/ holds commands that agents and the user run by name, so they
+# go on PATH. Skills that ship scripts/ keep them off PATH on purpose.
+BIN="$HOME/.local/bin"
+mkdir -p "$BIN"
+for cmd in "$SKILLS"/*/bin/*; do
+  [ -f "$cmd" ] && [ -x "$cmd" ] || continue
+  link="$BIN/$(basename "$cmd")"
+  if [ -e "$link" ] && [ ! -L "$link" ]; then
+    echo "SKIP  $link exists and is not a symlink" >&2
+    status=1
+    continue
+  fi
+  ln -sfn "$cmd" "$link"
+  echo "bin   $link"
+done
+
 for target in "${TARGETS[@]}"; do
   n=$(find "$target" -maxdepth 1 -type l -lname "$SKILLS/*" | wc -l | tr -d ' ')
   printf "%-40s %s skills\n" "$target" "$n"

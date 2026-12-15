@@ -1,0 +1,977 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Agent Reports</title>
+<style>
+:root {
+  --page: #f3f5f8;
+  --surface: #fff;
+  --ink: #181b22;
+  --secondary: #5d6675;
+  --soft: #f4f6f9;
+  --line: #e5e8ed;
+  --control: #d8dce3;
+  --accent: #0665cd;
+  --blue: #096be1;
+  --selected: #edf5ff;
+  --outline: #b5d5ff;
+  --high: #c53732;
+  --medium: #985800;
+  --low: #58677e;
+  --green: #117655;
+  --mint: #e7f7f0;
+  --rose: #ffefed;
+  --shadow: 0 1px 2px #13274309, 0 4px 16px #13274305, 0 0 0 1px #13274309;
+  --mono: "SF Mono", SFMono-Regular, Menlo, Consolas, monospace;
+  --gutter: clamp(16px, 2.8vw, 48px);
+  --gap: clamp(16px, 1.6vw, 24px);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #121316;
+    --surface: #1e2025;
+    --ink: #f5f6f8;
+    --secondary: #aeb6c3;
+    --soft: #292c32;
+    --line: #33373e;
+    --control: #424751;
+    --accent: #73b6ff;
+    --blue: #126ddb;
+    --selected: #1d3451;
+    --outline: #315987;
+    --high: #ff8379;
+    --medium: #ffc16b;
+    --low: #b0c0d5;
+    --green: #65d8ad;
+    --mint: #19382e;
+    --rose: #43282a;
+    --shadow: 0 1px 3px #0002, 0 0 0 1px #ffffff0c;
+  }
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, p, pre, ul, ol { margin: 0 }
+h1 { font-size: 20px; letter-spacing: -.6px; font-weight: 650 }
+h2 { font-size: clamp(22px, 2vw, 28px); line-height: 1.24; letter-spacing: -.03em; font-weight: 650 }
+h3 { font-size: 16px; letter-spacing: -.3px; font-weight: 620 }
+button, input, select, textarea { color: inherit; font: inherit; min-width: 0; background: none; border: none; padding: 0 }
+button, select, summary { cursor: pointer }
+button, a, select, .picker { transition: background .15s, box-shadow .15s, color .15s }
+button:disabled, select:disabled { opacity: .55; cursor: default }
+:focus-visible, .picker:has(:focus-visible), .search:focus-within { outline: 3px solid var(--accent); outline-offset: 2px }
+.search input:focus, h2:focus { outline: none }
+button, .button, .row, .picker, .search, .pill, h3 { display: flex; align-items: center; gap: 8px }
+button, .button { justify-content: center; font-weight: 550; border-radius: 10px; min-height: 44px }
+.button {
+  text-decoration: none;
+  color: var(--ink);
+  border: 1px solid var(--control);
+  padding: 8px 14px;
+  box-shadow: 0 1px 2px #14284608;
+}
+.primary { color: white; background: var(--blue); border-color: transparent }
+.icon { width: 44px; color: var(--secondary); flex: none }
+.plain { color: var(--accent); padding: 0 8px }
+@media (hover:hover) {
+  button:not(:disabled):hover, .button:hover, .picker:hover { background: var(--soft) }
+  .primary:not(:disabled):hover { background: #065bbf }
+  .plain:hover, summary:hover { text-decoration: underline }
+}
+svg { width: 18px; height: 18px; flex: none; vertical-align: middle }
+kbd, code, pre { font: 13px/1.6 var(--mono) }
+pre, .prose { white-space: pre-wrap; overflow-wrap: anywhere }
+kbd { padding: 1px 6px; color: var(--secondary); border: 1px solid var(--control); border-radius: 5px; background: var(--surface); font-size: 12px }
+small, time, .muted { color: var(--secondary); font-size: 13px }
+time { white-space: nowrap; font-variant-numeric: tabular-nums }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+.wrap { flex-wrap: wrap }
+.end { margin-left: auto }
+.bar { background: var(--surface); box-shadow: 0 1px var(--line) }
+.frame { width: 100%; max-width: 1544px; margin: 0 auto; padding-inline: var(--gutter) }
+.bar .frame { min-height: 68px; gap: 12px }
+.logo {
+  display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px;
+  color: white; background: linear-gradient(145deg,#3191ff,#035dd6);
+  box-shadow: inset 0 1px #ffffff4d, inset 0 -1px #003c9744, 0 2px 4px #035dd61f;
+}
+.logo svg { width: 25px; height: 25px }
+.tools { gap: 0 }
+.tools svg { width: 20px; height: 20px }
+#sync { margin-right: 12px; padding-right: 20px; border-right: 1px solid var(--line); font-size: 13px; color: var(--secondary) }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor }
+#sync .dot { color: #19a774; box-shadow: 0 0 0 3px var(--mint) }
+#sync.off .dot { color: var(--high); box-shadow: 0 0 0 3px var(--rose) }
+#app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; min-height: 560px }
+main { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: var(--gap); padding-block: var(--gap) }
+.card { border-radius: 16px; background: var(--surface); box-shadow: var(--shadow) }
+#summary { display: grid; grid-template-columns: 1fr 1fr 1.2fr 2.65fr; align-items: center; padding: 20px 0 }
+#summary > div { padding-inline: clamp(16px, 2vw, 36px); min-width: 0 }
+#summary > div + div { border-left: 1px solid var(--line) }
+.metric { gap: 14px; line-height: 1.25 }
+.metric strong { display: block; font-size: 25px; letter-spacing: -.8px; font-weight: 640; margin-bottom: 3px }
+.tile { display: grid; place-items: center; width: 40px; height: 40px; flex: none; border-radius: 12px; background: var(--selected); color: var(--accent) }
+.tile svg { width: 22px; height: 22px }
+.tile.urgent { background: var(--rose); color: var(--high) }
+.tile.solved { background: var(--mint); color: var(--green) }
+#agents { margin-top: 6px; gap: 6px 16px }
+#agents .row { font-size: 13px; gap: 6px }
+#agents b, .count { background: var(--soft); border-radius: 6px; padding: 1px 6px; font-size: 12px; font-weight: 600 }
+.workspace { display: grid; grid-template-columns: clamp(336px, 32%, 452px) minmax(0,1fr); gap: var(--gap); min-height: 0; flex: 1 }
+aside, article { min-width: 0; overflow: hidden }
+aside { display: flex; flex-direction: column }
+.filters { padding: 16px 16px 12px; display: grid; gap: 12px; border-bottom: 1px solid var(--line) }
+.search { background: var(--soft); border-radius: 10px; color: var(--secondary); padding: 0 12px; height: 40px }
+.search input { flex: 1; color: var(--ink) }
+.search input::placeholder { color: var(--secondary) }
+.search:has(input:not(:placeholder-shown)) kbd { display: none }
+.segments { display: flex; padding: 3px; border-radius: 10px; background: var(--soft) }
+.segments button { flex: 1; font-size: 13px; min-height: 32px; color: var(--secondary); border-radius: 8px }
+.segments button[aria-pressed=true] { color: var(--ink); background: var(--surface); box-shadow: 0 1px 4px #151b2c21, 0 0 0 1px #151b2c08 }
+.picker { min-width: 0; position: relative; padding: 0 10px; min-height: 36px; border-radius: 9px; font-weight: 500; font-size: 13px; border: 1px solid var(--line) }
+.filters .picker { flex: 1; color: var(--secondary) }
+.picker.active { color: var(--accent); background: var(--selected) }
+.picker select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0 }
+.picker span, .ellipsis { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.picker svg { width: 16px; height: 16px }
+.picker i:last-of-type { margin-left: auto }
+.picker i:last-of-type svg { width: 14px }
+#results, article { overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
+#results { padding: 8px; flex: 1 }
+ul, ol { list-style: none; padding: 0 }
+.report { display: grid; gap: 6px; width: 100%; text-align: left; justify-content: stretch; padding: 14px 16px; font-weight: 400; border-radius: 11px; scroll-margin: 8px }
+.report[aria-current=true] { background: var(--selected); box-shadow: inset 0 0 0 1px var(--outline) }
+li:has(.report) + li::before { content: ""; display: block; height: 1px; margin: 1px 16px; background: var(--line) }
+li:has([aria-current=true]) + li::before, li:has(.report) + li:has([aria-current=true])::before { background: transparent }
+.report strong { font-size: 15px; font-weight: 600; letter-spacing: -.15px; line-height: 1.38 }
+.report .row { min-width: 0; font-size: 12px; color: var(--secondary); gap: 6px }
+.report time, .report code { font-size: 12px }
+.report svg { width: 15px; height: 15px }
+.report .severity { font-weight: 600; margin-right: 4px }
+.high { color: var(--high) }
+.medium { color: var(--medium) }
+.low { color: var(--low) }
+.severity { display: inline-flex; align-items: center; gap: 6px }
+.severity svg { width: 16px; height: 16px }
+.severity .unlit { opacity: .26 }
+.empty { padding: 48px 16px; display: grid; justify-items: center; gap: 8px; color: var(--secondary); text-align: center }
+.empty svg { width: 30px; height: 30px }
+.empty strong { color: var(--ink); font-size: 16px }
+article { padding: clamp(24px,2.5vw,40px); container-type: inline-size }
+#detail h2 { margin: 12px 0 }
+.pill { font-size: 13px; font-weight: 550; gap: 6px; padding: 4px 10px; background: var(--soft); color: var(--secondary); border-radius: 20px }
+.pill.open { color: var(--green); background: var(--mint) }
+.number { color: var(--secondary); font: 14px var(--mono); margin-left: 4px }
+.meta { color: var(--secondary); gap: 8px }
+.meta .row { margin-right: 6px }
+.meta svg { width: 16px }
+.tag { background: var(--soft); font-size: 12px; font-weight: 500; padding: 3px 9px; border-radius: 6px }
+.actions { margin: 24px 0; gap: 10px }
+#body section { margin-top: 24px }
+#body section:first-child, .ruled { border-top: 1px solid var(--line); padding-top: 24px }
+h3 { margin-bottom: 12px }
+h3 svg { color: var(--secondary) }
+.snippet { position: relative; background: var(--soft); border-radius: 12px }
+.snippet pre { padding: 16px 48px 16px 16px }
+.snippet button { position: absolute; top: 4px; right: 4px }
+.snippet button:hover { background: var(--surface) }
+.prose { font-size: 15px; line-height: 1.6 }
+.count { font-size: 13px; color: var(--secondary) }
+.timeline li { position: relative; padding: 4px 0 16px 44px }
+.timeline li:last-child { padding-bottom: 0 }
+.timeline li:not(:last-child)::before { content: ""; position: absolute; top: 34px; bottom: -4px; left: 15px; width: 1px; background: var(--line) }
+.avatar { position: absolute; top: 2px; left: 0; width: 32px; height: 32px; display: grid; place-items: center; background: var(--soft); border-radius: 50% }
+.timeline code { display: block; margin-top: 3px; color: var(--secondary); font-size: 12px }
+.timeline summary { font-size: 13px; color: var(--secondary); margin-top: 6px }
+.thread { padding: 8px 0; gap: 4px 12px }
+a { color: var(--accent); font-weight: 550; text-decoration: none }
+a:hover { text-decoration: underline }
+a.button:hover { text-decoration: none }
+textarea, #models, #machine { display: block; width: 100%; margin: 8px 0 12px; border: 1px solid var(--control); border-radius: 10px; padding: 10px 12px; min-height: 44px; resize: vertical; background: var(--surface) }
+#closeForm { margin: 16px 0 }
+.error { color: var(--high); background: var(--rose); border-radius: 10px; padding: 12px 16px }
+#error { margin-bottom: 12px }
+dialog {
+  width: min(540px, 94vw); max-width: none; padding: 24px;
+  color: var(--ink); background: var(--surface); border: none;
+  border-radius: 18px; box-shadow: 0 16px 80px #0003;
+}
+dialog::backdrop { background: #101a2e57; backdrop-filter: blur(4px) }
+dialog[open], .enter { animation: appear .16s ease-out }
+dialog h2 { font-size: 22px }
+dialog header { margin: -8px -10px 8px 0 }
+dialog .error { margin-block: 12px }
+#shortcuts { width: min(400px,94vw) }
+#shortcuts p { padding: 12px 0; border-top: 1px solid var(--line) }
+fieldset { margin: 20px 0; padding: 0; border: 0; display: grid; gap: 8px; min-width: 0 }
+.choice { display: flex; gap: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--control); cursor: pointer }
+.choice:has(:checked) { border-color: var(--accent); background: var(--selected) }
+.choice input { flex: none; width: 16px; height: 16px; accent-color: var(--blue); margin: 2px 0 }
+.choice small { display: block; margin-top: 2px }
+.machine { display: inline-flex; align-items: center; gap: 4px }
+.machine svg { width: 16px; height: 16px }
+.machines { display: inline-flex; gap: 2px; color: var(--muted, inherit) }
+.machines svg { width: 16px; height: 16px }
+.online { color: var(--green, #1a7f37) } .offline { color: var(--red, #c62828) }
+.preview { margin: 16px 0; display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: start; border-block: 1px solid var(--line) }
+.preview details { grid-area: 1 / 1 / 2 / 3; min-width: 0 }
+.preview button { grid-area: 1 / 2; z-index: 1 }
+.preview summary { padding: 12px 0; font-weight: 550; margin-right: 80px }
+.preview pre, .timeline pre { max-height: 30vh; overflow: auto; background: var(--soft); padding: 14px; border-radius: 10px; margin: 6px 0 12px; user-select: text }
+#launch, #success .button { width: 100% }
+#success { display: grid; gap: 16px; padding-top: 20px }
+#notice { position: fixed; left: 50%; transform: translateX(-50%); bottom: 24px; border-radius: 12px; background: var(--ink); color: var(--surface); padding: 12px 20px; box-shadow: var(--shadow); pointer-events: none }
+#notice:empty, #modalNotice:empty { display: none }
+#modalNotice { margin: 12px 0; color: var(--accent) }
+#back { display: none }
+.spin { animation: spin 1s linear infinite }
+@keyframes appear { from { opacity: 0; transform: translateY(4px) } }
+@keyframes spin { to { transform: rotate(360deg) } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important }
+}
+@container (max-width: 525px) {
+  .actions { gap: 8px; display: grid; grid-template-columns: 1fr 1fr }
+  .actions .button { padding-inline: 6px; margin: 0; font-size: 13px }
+  .actions .primary { grid-column: 1 / -1; font-size: 14px }
+}
+@media (max-width: 1100px) {
+  #summary { grid-template-columns: 1fr 1fr 1.2fr 1.9fr }
+  .metric { gap: 8px }
+  #summary > div { padding-inline: 14px }
+  .tile { width: 32px; height: 32px; border-radius: 10px }
+  .tile svg { width: 18px; height: 18px }
+  #agents { gap: 4px 10px }
+}
+@media (max-width: 900px) {
+  .tile { display: none }
+  #summary { grid-template-columns: 1fr 1fr 1.2fr 2.5fr }
+}
+@media (max-width: 760px) {
+  #app { height: auto; min-height: 100dvh }
+  .bar .frame { min-height: 60px; gap: 8px }
+  .logo { width: 32px; height: 32px }
+  h1 { font-size: 18px }
+  #sync { border: none; padding: 0; margin-right: 4px }
+  #summary { grid-template-columns: 1fr 1fr 1.15fr; padding: 14px 0 }
+  #summary > div { padding: 0 6px; justify-content: center; text-align: center }
+  .metric strong { font-size: 22px }
+  #summary small { font-size: 12px }
+  #summary > div:last-child { grid-column: 1 / -1; margin: 12px 12px 0; padding: 12px 0 0; border: none; border-top: 1px solid var(--line) }
+  #agents { justify-content: center; gap: 6px 12px }
+  #agents .row { font-size: 12px }
+  .workspace { display: block }
+  .filters { padding: 12px }
+  .picker, .search { min-height: 44px }
+  .segments button { min-height: 38px }
+  .search input, select, textarea { font-size: 16px }
+  .search kbd { display: none }
+  #results, article { overflow: visible }
+  body:not(.reading) article, .reading aside, .reading #summary { display: none }
+  article { padding: 18px }
+  #back { display: flex; margin: -10px 0 8px -10px }
+  .number { font-size: 13px }
+  .timeline .row { gap: 4px }
+  dialog { padding: 18px }
+}
+@media (max-width: 370px) {
+  #sync { display: none }
+  .frame { padding-inline: 8px }
+  .actions .button svg { display: none }
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <header class="bar">
+    <div class="row frame">
+      <span class="logo" data-icon="terminal"></span>
+      <h1>Agent Reports</h1>
+      <div class="row tools end">
+        <span id="sync" class="row" title="Refreshes every 15 seconds"><span class="dot"></span><span id="live">Syncing</span></span>
+        <button class="icon" id="refresh" title="Refresh reports" aria-label="Refresh reports" data-icon="refresh"></button>
+        <button class="icon" id="keys" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" data-icon="keyboard"></button>
+      </div>
+    </div>
+  </header>
+  <main class="frame">
+    <section class="card" id="summary" aria-label="Open report summary" hidden>
+      <div class="row metric"><span class="tile" data-icon="tray"></span><div><strong id="opened"></strong><small>Open reports</small></div></div>
+      <div class="row metric"><span class="tile urgent" data-icon="warning"></span><div><strong id="urgent"></strong><small>High severity</small></div></div>
+      <div class="row metric"><span class="tile solved" data-icon="route"></span><div><strong id="share"></strong><small>With workaround</small></div></div>
+      <div><small>Open by agent</small><div class="row wrap" id="agents"></div></div>
+    </section>
+    <p class="error" role="alert" id="listError" hidden></p>
+    <div class="workspace">
+      <aside class="card" aria-label="Reports">
+        <div class="filters">
+          <label class="search"><span data-icon="search"></span><input type="search" id="query" aria-label="Search reports" placeholder="Search reports" aria-keyshortcuts="/"><kbd>/</kbd></label>
+          <div class="segments" role="group" aria-label="Report status">
+            <button aria-pressed="true" data-status="open">Open</button>
+            <button aria-pressed="false" data-status="closed">Closed</button>
+            <button aria-pressed="false" data-status="all">All</button>
+          </div>
+          <div class="row">
+            <label class="picker"><i data-icon="folder"></i><span>All repos</span><i data-icon="down"></i><select id="repo" aria-label="Filter by repository"><option value="">All repos</option></select></label>
+            <label class="picker"><i data-icon="filter"></i><span>All severities</span><i data-icon="down"></i>
+              <select id="level" aria-label="Filter by severity"><option value="">All severities</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+            </label>
+          </div>
+        </div>
+        <div id="results"><p class="empty" role="status">Loading reports…</p></div>
+      </aside>
+      <article class="card" aria-label="Report details">
+        <button class="plain" id="back"><span data-icon="back"></span>Reports</button>
+        <div id="detail" hidden>
+          <div class="row wrap">
+            <span id="state" class="pill"></span><span class="number" id="number"></span>
+            <label class="picker end"><span id="severityLabel"></span><i data-icon="down"></i>
+              <select aria-label="Change severity" id="severity"><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+            </label>
+          </div>
+          <h2 id="title"></h2>
+          <div class="row wrap meta" id="meta"></div>
+          <div class="row wrap actions">
+            <button class="button primary" id="fix"><span data-icon="spark"></span>Fix with agent</button>
+            <button class="button" id="copy"><span data-icon="copy"></span>Copy prompt</button>
+            <button class="button end" id="resolve"></button>
+          </div>
+          <form id="closeForm" hidden>
+            <label for="note">Close note (optional)</label>
+            <textarea id="note" rows="3" placeholder="What fixed it, or why did you close it?"></textarea>
+            <div class="row"><button type="button" class="plain end" id="cancel">Cancel</button><button class="button primary" id="confirm">Close report</button></div>
+          </form>
+          <p class="error" id="error" role="alert" hidden></p>
+          <p class="error" id="detailError" role="alert" hidden></p>
+          <div id="body"></div>
+        </div>
+        <div id="placeholder" class="empty">Loading report…</div>
+      </article>
+    </div>
+  </main>
+</div>
+<div role="status" id="notice"></div>
+<div role="status" class="sr" id="announce"></div>
+<dialog id="shortcuts" aria-labelledby="shortcutTitle">
+  <header class="row"><h2 id="shortcutTitle">Keyboard shortcuts</h2><button class="icon end" aria-label="Dismiss" data-icon="x"></button></header>
+  <p class="row">Next report <span class="end"><kbd>J</kbd> or <kbd>↓</kbd></span></p>
+  <p class="row">Previous report <span class="end"><kbd>K</kbd> or <kbd>↑</kbd></span></p>
+  <p class="row">Search reports <kbd class="end">/</kbd></p>
+  <p class="row">Dismiss or clear filters <kbd class="end">Esc</kbd></p>
+</dialog>
+<dialog id="agent" aria-labelledby="agentTitle">
+  <header class="row"><h2 id="agentTitle">Fix with agent</h2><button class="icon end" aria-label="Dismiss" data-icon="x"></button></header>
+  <p id="subject" class="muted"></p>
+  <div id="setup">
+    <fieldset id="modes">
+      <legend class="sr">Agent mode</legend>
+      <label class="choice"><input type="radio" name="mode" value="fix" checked><span><b>Fix</b><small>Find the cause and fix it.</small></span></label>
+      <label class="choice"><input type="radio" name="mode" value="investigate"><span><b>Investigate</b><small>Find the cause and propose a fix. Change nothing.</small></span></label>
+    </fieldset>
+    <label for="machine">Run on</label>
+    <select id="machine"></select>
+    <p class="muted row" id="machineState"></p>
+    <label for="models">Provider and model</label>
+    <select id="models"></select>
+    <p class="error" role="alert" id="modelError" hidden></p>
+    <p class="muted" id="path"></p>
+    <div class="preview">
+      <details id="preview"><summary>Preview prompt</summary><pre tabindex="0" id="prompt"></pre></details>
+      <button class="plain" id="copyPreview"><span data-icon="copy"></span>Copy</button>
+    </div>
+    <p class="error" role="alert" id="promptError" hidden></p>
+    <p class="error" role="alert" id="launchError" hidden></p>
+    <p id="modalNotice" role="status"></p>
+    <button class="button primary" id="launch"></button>
+  </div>
+  <div id="success" hidden></div>
+</dialog>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const paths = {
+  terminal: 'M4 6l6 6-6 6M13 18h7',
+  console: 'M3 4h18v16H3zM7 9l3 3-3 3m6 0h4',
+  keyboard: 'M4 5h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7q0-2 2-2ZM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15.5h8',
+  refresh: 'M20 10A8 8 0 1 0 19 17M20 4v6h-6',
+  tray: 'M3 13l3-9h12l3 9v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM3 13h5l1.5 3h5l1.5-3h5',
+  warning: 'M10.2 4a2 2 0 0 1 3.6 0l8 14a2 2 0 0 1-1.8 3H4a2 2 0 0 1-1.8-3zM12 9v4m0 3.5v.1',
+  route: 'M4 20v-4a4 4 0 0 1 4-4h8a4 4 0 0 0 0-8H6m3-3L6 4l3 3M2 20h4',
+  folder: 'M2.5 6a2 2 0 0 1 2-2h5l2.5 3h7.5a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2z',
+  filter: 'M3 6h18M6 12h12m-9 6h6',
+  search: 'M17 10A7 7 0 1 1 3 10a7 7 0 0 1 14 0Zm-2 5 6 6',
+  down: 'M6 9l6 6 6-6', back: 'M15 5l-7 7 7 7', x: 'M6 6l12 12M18 6 6 18',
+  spark: 'M10 3c1 7 2 8 9 9-7 1-8 2-9 9-1-7-2-8-9-9 7-1 8-2 9-9ZM19 2v6m-3-3h6m-2 12v4m-2-2h4',
+  copy: 'M11 9h8q2 0 2 2v8q0 2-2 2h-8q-2 0-2-2v-8q0-2 2-2ZM15 6V5q0-2-2-2H5Q3 3 3 5v8q0 2 2 2h1',
+  check: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM8 12l3 3 5-6',
+  eye: 'M2 12Q12-4 22 12 12 28 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z',
+  thread: 'M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9l-6 4V6a2 2 0 0 1 2-2Z',
+  external: 'M6 18 18 6M7 6h11v11',
+  'claude-code': 'M12 2v20M2 12h20M7 3.4l10 17.2M3.4 7l17.2 10M3.4 17l17.2-10M7 20.6 17 3.4',
+  codex: 'M12 2l9 5v10l-9 5-9-5V7zM9 9l3 3-3 3m5 0h2',
+  opencode: 'M4 3h16v18H4zM9 9h6v7H9z',
+  antigravity: 'M2 17C10 17 7 5 12 5s2 12 10 12',
+  linux: 'M12 3c-2.5 0-3.8 2-3.8 4.6 0 1.2-.4 2.2-1.3 3.4C5.7 12.6 5 14.6 5 16.4 5 19 7.7 21 12 21s7-2 7-4.6c0-1.8-.7-3.8-1.9-5.4-.9-1.2-1.3-2.2-1.3-3.4C15.8 5 14.5 3 12 3ZM9.5 12.5c-.6 1-1 2.3-1 3.5 0 2 1.6 3 3.5 3s3.5-1 3.5-3c0-1.2-.4-2.5-1-3.5M10.5 7.5h.01M13.5 7.5h.01M11 9.5l1 .8 1-.8M6 21l3-1.5M18 21l-3-1.5',
+  apple: 'M16.4 12.6c0-2 1.6-3 1.7-3.1-1-1.4-2.4-1.6-2.9-1.6-1.2-.1-2.4.7-3 .7s-1.6-.7-2.6-.7c-1.4 0-2.6.8-3.3 2-1.4 2.4-.4 6 1 8 .7 1 1.5 2 2.5 2s1.4-.6 2.6-.6 1.5.6 2.6.6 1.7-1 2.4-2c.8-1.1 1.1-2.2 1.1-2.2s-2.1-.8-2.1-3.1ZM14.5 5.5c.5-.7.9-1.6.8-2.5-.8 0-1.8.5-2.3 1.2-.5.6-.9 1.5-.8 2.4.9.1 1.8-.4 2.3-1.1Z',
+  windows: 'M3 5.5 11 4.4V11H3zM13 4.1 21 3v8h-8zM3 13h8v6.6L3 18.5zM13 13h8v8l-8-1.1z'
+};
+const platformLabels = {macos: 'macOS', linux: 'Linux', wsl: 'Linux (WSL)', windows: 'Windows'};
+const platformIcon = p => icon({macos: 'apple', linux: 'linux', wsl: 'linux', windows: 'windows'}[p] || 'console');
+const machineTag = (name, platform) =>
+  `<span class="machine" title="${escapeHTML(platformLabels[platform] || 'Unknown system')}">${platformIcon(platform)}${escapeHTML(name)}</span>`;
+function icon(name) {
+  return `<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+}
+document.querySelectorAll('[data-icon]').forEach(el => el.innerHTML = icon(el.dataset.icon));
+
+// Report text, tags, and machine names can include arbitrary command output.
+const escapeHTML = value => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const capitalize = value => value.charAt(0).toUpperCase() + value.slice(1);
+const phone = matchMedia('(max-width: 760px)');
+let reports = [], visible = [], statusFilter = 'open', selected = null, current = null;
+let listRequest = 0, detailRequest = 0, saving = false, noticeTimer;
+
+async function api(path, body) {
+  const options = body === undefined ? {cache: 'no-store'} : {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+  };
+  const response = await fetch('/api/' + path, {...options, signal: AbortSignal.timeout(45000)});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || `Request failed (${response.status})`);
+  return data;
+}
+
+function error(id, message = '') {
+  $(id).textContent = message;
+  $(id).hidden = !message;
+}
+
+function notify(message) {
+  clearTimeout(noticeTimer);
+  $('notice').textContent = message;
+  noticeTimer = setTimeout(() => $('notice').textContent = '', 2600);
+}
+
+function relative(stamp) {
+  const seconds = Math.floor((Date.now() - Date.parse(stamp)) / 1000);
+  if (seconds < 60) return 'Just now';
+  const [unit, size] = seconds < 3600 ? ['m', 60] : seconds < 86400 ? ['h', 3600] : ['d', 86400];
+  return Math.floor(seconds / size) + unit + ' ago';
+}
+
+function when(stamp) {
+  const absolute = new Date(stamp).toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'long'});
+  return `<time datetime="${escapeHTML(stamp)}" title="${escapeHTML(absolute)}">${relative(stamp)}</time>`;
+}
+
+const agentLabels = new Map([['claude-code','Claude Code'], ['codex','Codex'], ['antigravity','Antigravity'], ['cursor','Cursor']]);
+const agentName = name => escapeHTML(agentLabels.get(name) || name);
+
+function agentIcon(name) {
+  return icon(['codex','claude-code','opencode','antigravity'].includes(name) ? name : 'console');
+}
+
+function severity(level) {
+  const bars = [10, 15, 20].map((height, i) =>
+    `<rect class="${i > ['low','medium','high'].indexOf(level) ? 'unlit' : ''}" x="${2 + i*7}" y="${22-height}" width="5" height="${height}" rx="1.5"/>`).join('');
+  return `<span class="severity ${escapeHTML(level)}"><svg aria-hidden="true" viewBox="0 0 24 24" fill="currentColor">${bars}</svg>${escapeHTML(capitalize(level))}</span>`;
+}
+
+function threadLink(thread, primary = false) {
+  const link = thread.link || '';
+  if (!/^(https?|t3|t3code):\/\//i.test(link)) return 'Thread ' + escapeHTML(thread.thread_id);
+  return `<a class="${primary ? 'button primary' : ''}" target="_blank" rel="noopener noreferrer" href="${escapeHTML(link)}">Open in T3 Code ${icon('external')}</a>`;
+}
+
+function renderSummary(summary) {
+  $('summary').hidden = false;
+  $('opened').textContent = summary.open;
+  $('urgent').textContent = summary.high_open;
+  $('share').textContent = summary.open ? Math.round(summary.with_workaround_open / summary.open * 100) + '%' : '—';
+  $('share').title = `${summary.with_workaround_open} of ${summary.open} open reports`;
+  $('agents').innerHTML = Object.entries(summary.open_by_agent).sort((a,b) => b[1] - a[1])
+    .map(([name, count]) => `<span class="row">${agentIcon(name)}${agentName(name)} <b>${count}</b></span>`).join('') || '—';
+}
+
+function updateRepos() {
+  const select = $('repo');
+  const previous = select.value;
+  const names = [...new Set(reports.map(r => r.repo))].sort();
+  const values = names.map(name => JSON.stringify(name));
+  if (JSON.stringify(values) === select.dataset.values) return;
+  select.dataset.values = JSON.stringify(values);
+  select.replaceChildren(new Option('All repos', ''), ...names.map((name,i) => new Option(name || 'No repo', values[i])));
+  if (values.includes(previous)) select.value = previous;
+}
+
+function reportRow(r) {
+  return `<li><button class="report" data-id="${r.id}" aria-current="${r.id === selected}">
+    <span class="row">${severity(r.severity)} <code>#${r.id}</code> ${r.status === 'closed' ? '· Closed' : ''}<span class="end">${when(r.last_seen)}</span></span>
+    <strong>${escapeHTML(r.title)}</strong>
+    <span class="row">${icon('folder')}<span class="ellipsis">${escapeHTML(r.repo || 'No repo')}</span>
+      <span class="machines" title="${escapeHTML((r.machines || []).join(', '))}">${(r.machines || []).map(m => platformIcon((r.machine_platforms || {})[m])).join('')}</span>
+      <span class="end"></span>${icon('eye')} ${r.sightings} <span class="sr">sightings</span>
+    </span>
+  </button></li>`;
+}
+
+function showList(refreshDetail = false) {
+  for (const select of [$('repo'), $('level')]) {
+    select.parentElement.querySelector('span').textContent = select.selectedOptions[0].text;
+    select.parentElement.classList.toggle('active', !!select.value);
+  }
+  const query = $('query').value.trim().toLowerCase();
+  visible = reports.filter(r => {
+    if (statusFilter !== 'all' && r.status !== statusFilter) return false;
+    if ($('repo').value && JSON.stringify(r.repo) !== $('repo').value) return false;
+    if ($('level').value && r.severity !== $('level').value) return false;
+    return !query || ['#'+r.id, r.title, r.repo, r.detail, r.workaround, r.close_note, ...r.tags, ...r.agents, ...r.machines]
+      .join(' ').toLowerCase().includes(query);
+  });
+  const next = visible.find(r => r.id === selected) || visible[0];
+  const changed = selected !== (next?.id ?? null);
+  const lostSelection = changed && selected !== null;
+  selected = next?.id ?? null;
+  const focus = document.activeElement.dataset.id;
+  const list = $('results');
+  if (visible.length) {
+    list.innerHTML = `<ul aria-label="Reports by number of sightings">${visible.map(reportRow).join('')}</ul>`;
+    if (focus) (list.querySelector(`[data-id="${focus}"]`) || activeRow()).focus({preventScroll:true});
+  } else {
+    const filtered = query || $('repo').value || $('level').value;
+    const title = filtered ? 'No matching reports.' : `No ${statusFilter === 'all' ? '' : statusFilter + ' '}reports.`;
+    list.innerHTML = `<div class="empty" role="status">${icon('tray')}<strong>${title}</strong>
+      ${filtered ? '<button id="reset" class="plain">Clear filters</button>' : 'Agents report problems here when they hit them.'}</div>`;
+    if (filtered) $('reset').onclick = resetFilters;
+  }
+  if (lostSelection) backToList();
+  if (changed || refreshDetail || !selected) loadDetail(changed);
+}
+
+function activeRow() {
+  return $('results').querySelector('[aria-current=true]');
+}
+
+function selectReport(id) {
+  if (id !== selected) {
+    selected = id;
+    $('results').querySelectorAll('.report').forEach(row => row.setAttribute('aria-current', +row.dataset.id === id));
+    loadDetail(true);
+  }
+  if (phone.matches) {
+    document.body.classList.add('reading');
+    window.scrollTo(0, 0);
+    $('back').focus({preventScroll:true});
+  } else {
+    activeRow().scrollIntoView({block:'nearest'});
+    activeRow().focus({preventScroll:true});
+  }
+}
+
+let listPosition = 0;
+function backToList() {
+  if (!document.body.classList.contains('reading')) return;
+  document.body.classList.remove('reading');
+  if (phone.matches) {
+    window.scrollTo(0, listPosition);
+    activeRow()?.focus({preventScroll:true});
+    activeRow()?.scrollIntoView({block:'nearest'});
+  }
+}
+
+function renderDetail(r) {
+  const open = r.status === 'open';
+  $('placeholder').hidden = true;
+  $('detail').hidden = false;
+  $('state').className = 'pill' + (open ? ' open' : '');
+  $('state').innerHTML = open ? '<span class="dot"></span>Open' : icon('check') + 'Closed';
+  $('number').textContent = '#' + r.id;
+  $('severity').value = r.severity;
+  $('severityLabel').innerHTML = severity(r.severity);
+  $('title').textContent = r.title;
+  $('meta').innerHTML = `<span class="row">${icon('folder')}${escapeHTML(r.repo || 'No repo')}</span>`
+    + r.tags.map(t => `<span class="tag">${escapeHTML(t)}</span>`).join('');
+  $('resolve').innerHTML = open ? icon('check') + 'Close report' : icon('refresh') + 'Reopen';
+  if (!open) $('closeForm').hidden = true;
+  const sightings = [...r.sightings_list].sort((a,b) => Date.parse(b.seen_at) - Date.parse(a.seen_at));
+  const textSection = (name, heading, value) => value ?
+    `<section><h3>${icon(name)}${heading}</h3><p class="prose">${escapeHTML(value)}</p></section>` : '';
+  $('body').innerHTML = `
+    <section>
+      <h3>${icon('console')}Details</h3>
+      <div class="snippet"><pre>${escapeHTML(r.detail)}</pre>
+        <button class="icon" id="copyDetail" title="Copy details" aria-label="Copy details">${icon('copy')}</button>
+      </div>
+    </section>
+    ${textSection('route', 'Workaround', r.workaround)}
+    ${textSection('check', 'Close note', r.close_note)}
+    ${r.threads.length ? `<section class="ruled"><h3>${icon('thread')}Agent threads</h3>
+      <ul>${r.threads.map(t => `<li class="row wrap thread">
+        <strong>${escapeHTML(capitalize(t.mode))}</strong>
+        <small>${escapeHTML(t.provider)} · ${escapeHTML(t.model)}</small>${t.machine ? `<small>${machineTag(t.machine, machinePlatform(t.machine))}</small>` : ''}${when(t.started_at)}
+        <span class="end">${threadLink(t)}</span></li>`).join('')}</ul></section>` : ''}
+    <section class="ruled"><h3>${icon('eye')}Sightings <span class="count">${sightings.length}</span></h3>
+      <ol class="timeline">${sightings.map(s => `<li>
+        <span class="avatar">${agentIcon(s.agent)}</span>
+        <div class="row wrap"><strong>${agentName(s.agent)}</strong><small>on ${machineTag(s.machine, s.platform)}</small>
+          <span class="end">${when(s.seen_at)}</span></div>
+        <code>${escapeHTML(s.cwd)}</code>
+        ${s.detail && s.detail !== r.detail ? `<details><summary>Sighting details</summary><pre>${escapeHTML(s.detail)}</pre></details>` : ''}
+      </li>`).join('')}</ol>
+    </section>`;
+  $('copyDetail').onclick = () => copyText(r.detail, 'Details');
+}
+
+async function loadDetail(changed) {
+  const request = ++detailRequest;
+  if (changed || !selected) {
+    current = null;
+    $('detail').hidden = true;
+    $('placeholder').hidden = false;
+    $('placeholder').textContent = selected ? 'Loading report…' : 'Select a report to view details.';
+    $('closeForm').hidden = true;
+    $('note').value = '';
+    error('error');
+    document.querySelector('article').scrollTop = 0;
+  }
+  if (!selected) return;
+  try {
+    const data = await api('reports/' + selected);
+    if (request !== detailRequest) return;
+    error('detailError');
+    if (JSON.stringify(current) !== JSON.stringify(data)) {
+      current = data;
+      renderDetail(data);
+      if (changed) {
+        $('detail').classList.add('enter');
+        $('announce').textContent = 'Report #' + data.id + ', ' + data.title;
+      }
+    }
+  } catch (err) {
+    if (request !== detailRequest) return;
+    if (current) error('detailError', err.message);
+    else $('placeholder').textContent = err.message + ' Refresh to retry.';
+  }
+}
+
+async function refresh() {
+  const request = ++listRequest;
+  $('refresh').firstElementChild.classList.add('spin');
+  try {
+    const {reports: rows, summary} = await api('reports?status=all');
+    loadFleet();
+    if (request !== listRequest) return;
+    rows.sort((a,b) => b.sightings - a.sightings || Date.parse(b.last_seen) - Date.parse(a.last_seen));
+    // Keep focus and the screen reader's place across unchanged refreshes.
+    if ($('summary').hidden || JSON.stringify(rows) !== JSON.stringify(reports)) {
+      reports = rows;
+      renderSummary(summary);
+      updateRepos();
+      showList(true);
+    } else {
+      loadDetail(false);
+    }
+    error('listError');
+    $('live').textContent = 'Live';
+    $('sync').classList.remove('off');
+  } catch (err) {
+    if (request !== listRequest) return;
+    $('sync').classList.add('off');
+    $('live').textContent = 'Offline';
+    error('listError', err.message + ' Refresh to retry.');
+    if ($('summary').hidden) {
+      $('results').textContent = '';
+      $('placeholder').textContent = 'Reports unavailable.';
+    }
+  } finally {
+    if (request === listRequest) $('refresh').firstElementChild.classList.remove('spin');
+  }
+}
+
+async function save(action, body, message) {
+  if (!current || saving) return;
+  saving = true;
+  const id = current.id;
+  error('error');
+  $('confirm').disabled = $('resolve').disabled = $('severity').disabled = true;
+  try {
+    const updated = await api(`reports/${id}/${action}`, body);
+    if (selected === id && action !== 'severity') {
+      $('closeForm').hidden = true;
+      if (action === 'close') $('note').value = '';
+    }
+    if (selected === id && updated.sightings_list && updated.threads) {
+      ++detailRequest;
+      current = updated;
+      renderDetail(updated);
+    }
+    notify(`Report #${id} ${message}`);
+    await refresh();
+  } catch (err) {
+    if (current?.id === id) {
+      $('severity').value = current.severity;
+      error('error', err.message);
+    } else notify(err.message);
+  } finally {
+    saving = false;
+    $('confirm').disabled = $('resolve').disabled = $('severity').disabled = false;
+  }
+}
+
+$('resolve').onclick = () => {
+  if (current.status === 'closed') return save('reopen', {}, 'reopened');
+  $('closeForm').hidden = false;
+  $('note').focus();
+};
+$('cancel').onclick = () => {
+  $('closeForm').hidden = true;
+  $('resolve').focus();
+};
+$('closeForm').onsubmit = event => {
+  event.preventDefault();
+  save('close', {note: $('note').value.trim() || null}, 'closed');
+};
+$('severity').onchange = event => save('severity', {severity: event.target.value}, 'severity updated');
+
+async function copyText(text, label) {
+  const modal = $('agent').open;
+  const message = modal ? value => $('modalNotice').textContent = value : notify;
+  try {
+    await navigator.clipboard.writeText(text);
+    message(label + ' copied');
+  } catch {
+    // Some embedded web views deny programmatic clipboard access.
+    const field = document.createElement('textarea');
+    field.value = text;
+    (modal ? $('agent') : document.body).append(field);
+    field.select();
+    const copied = document.execCommand?.('copy');
+    field.remove();
+    if (copied) return message(label + ' copied');
+    if (modal) {
+      $('preview').open = true;
+      getSelection().selectAllChildren($('prompt'));
+    } else if (label === 'Prompt') {
+      openAgent();
+      $('preview').open = true;
+      $('modalNotice').textContent = 'Clipboard access denied. Copy the prompt manually.';
+      return;
+    } else getSelection().selectAllChildren($('body').querySelector('pre'));
+    message('Clipboard access denied. Copy the text manually.');
+  }
+}
+
+let target, models = [], launching = false, promptRequest = 0;
+let fleet = new Map();
+const mode = () => $('modes').querySelector(':checked').value;
+const machine = () => $('machine').value;
+const promptFor = (id, choice, where = '') =>
+  api(`reports/${id}/prompt?mode=${choice}&machine=${encodeURIComponent(where)}`);
+const machinePlatform = name => fleet.get(name)?.platform
+  || current?.sightings_list?.find(s => s.machine === name)?.platform;
+const machineReady = name => !fleet.size || fleet.get(name)?.online !== false;
+
+async function loadFleet() {
+  try {
+    const data = await api('machines');
+    fleet = new Map(data.machines.map(m => [m.machine, m]));
+  } catch { /* the list still works without machine status */ }
+}
+
+function showMachine() {
+  const name = machine();
+  if (!name) return $('machineState').replaceChildren();
+  const info = fleet.get(name);
+  const where = machineTag(name, machinePlatform(name));
+  $('machineState').innerHTML = info?.hub
+    ? `${where}<span>· this hub starts the thread itself</span>`
+    : machineReady(name)
+      ? `${where}<span class="online">· worker online</span>`
+      : `${where}<span class="offline">· worker offline: run <code>agent-report service install</code> there</span>`;
+}
+
+$('copy').onclick = async () => {
+  const id = current.id;
+  try {
+    const data = await promptFor(id, 'fix');
+    if (current?.id === id) await copyText(data.prompt, 'Prompt');
+  } catch (err) {
+    if (current?.id === id) error('error', err.message);
+  }
+};
+
+function launchControls() {
+  $('modes').disabled = launching;
+  $('models').disabled = launching || !models.length;
+  $('agent').querySelector('header button').disabled = launching;
+  $('copyPreview').disabled = !$('prompt').textContent;
+  $('machine').disabled = launching;
+  $('launch').disabled = launching || !$('prompt').textContent || !models.length || !machineReady(machine());
+  $('launch').innerHTML = launching ? '<span class="spin">' + icon('refresh') + '</span>Starting thread…' : icon('spark') + 'Launch in T3 Code';
+}
+
+function showPrompt(data) {
+  $('prompt').textContent = data.prompt;
+  $('path').textContent = 'Project · ' + data.project_path;
+}
+
+async function loadPrompt() {
+  const request = ++promptRequest;
+  $('prompt').textContent = '';
+  $('path').textContent = 'Loading prompt…';
+  $('modalNotice').textContent = '';
+  error('promptError');
+  error('launchError');
+  launchControls();
+  try {
+    const data = await promptFor(target.id, mode(), machine());
+    if (request === promptRequest) showPrompt(data);
+  } catch (err) {
+    if (request !== promptRequest) return;
+    $('path').textContent = '';
+    error('promptError', err.message);
+  }
+  launchControls();
+}
+
+async function openAgent() {
+  target = current;
+  $('subject').textContent = '#' + target.id + ' · ' + target.title;
+  $('setup').hidden = false;
+  $('success').hidden = true;
+  $('preview').open = false;
+  $('modes').querySelector('[value=fix]').checked = true;
+  await loadFleet();
+  // Newest sighting last, so the default is the machine that saw it most recently.
+  const seen = [...new Set(target.sightings_list.map(s => s.machine).reverse())];
+  $('machine').replaceChildren(...seen.map((name, i) =>
+    new Option(name + (machineReady(name) ? '' : ' (offline)'), name, i === 0, i === 0)));
+  showMachine();
+  $('models').replaceChildren(new Option('Loading models…'));
+  models = [];
+  error('modelError');
+  $('agent').showModal();
+  loadPrompt();
+  try {
+    const data = await api('models');
+    if (!data.options.length) throw new Error('No models available.');
+    models = data.options;
+    $('models').replaceChildren(...models.map((option, i) =>
+      new Option(option.label, i, false, option.provider === data.default.provider && option.model === data.default.model)));
+  } catch (err) {
+    $('models').replaceChildren(new Option('Models unavailable'));
+    error('modelError', err.message);
+  }
+  launchControls();
+}
+
+$('launch').onclick = async () => {
+  const {provider, model} = models[$('models').value];
+  const choice = mode();
+  const where = machine();
+  launching = true;
+  launchControls();
+  error('launchError');
+  $('modalNotice').textContent = `Starting the thread on ${where}. This can take up to 40 seconds.`;
+  try {
+    const latest = await promptFor(target.id, choice, where);
+    if (latest.prompt !== $('prompt').textContent || 'Project · ' + latest.project_path !== $('path').textContent) {
+      showPrompt(latest);
+      $('preview').open = true;
+      throw new Error('The report changed. Review the updated prompt before you launch.');
+    }
+    const thread = await api(`reports/${target.id}/launch`, {mode: choice, provider, model, machine: where});
+    $('setup').hidden = true;
+    $('success').hidden = false;
+    $('success').innerHTML = `<strong role="status">Thread started</strong>${threadLink(thread, true)}`;
+    $('success').querySelector('a')?.focus();
+    if (selected === target.id) loadDetail(false);
+  } catch (err) {
+    error('launchError', err.name === 'TimeoutError' ? 'Request timed out. Check the report for a new thread before you retry.' : err.message);
+  } finally {
+    launching = false;
+    $('modalNotice').textContent = '';
+    launchControls();
+  }
+};
+$('agent').oncancel = event => { if (launching) event.preventDefault(); };
+$('fix').onclick = openAgent;
+$('modes').onchange = loadPrompt;
+$('machine').onchange = () => { showMachine(); loadPrompt(); };
+$('copyPreview').onclick = () => copyText($('prompt').textContent, 'Prompt');
+$('keys').onclick = () => $('shortcuts').showModal();
+document.querySelectorAll('dialog').forEach(dialog => {
+  dialog.querySelector('header button').onclick = () => dialog.close();
+});
+
+function resetFilters() {
+  $('query').value = $('level').value = $('repo').value = '';
+  showList();
+}
+
+$('back').onclick = backToList;
+$('refresh').onclick = refresh;
+$('results').onclick = event => {
+  const row = event.target.closest('.report');
+  if (!row) return;
+  listPosition = window.scrollY;
+  selectReport(+row.dataset.id);
+};
+$('query').oninput = () => showList();
+$('repo').onchange = $('level').onchange = () => showList();
+const segments = document.querySelectorAll('[data-status]');
+segments.forEach(button => button.onclick = () => {
+  statusFilter = button.dataset.status;
+  segments.forEach(item => item.setAttribute('aria-pressed', item === button));
+  $('results').scrollTop = 0;
+  showList();
+});
+
+document.addEventListener('keydown', event => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || document.querySelector('dialog[open]')) return;
+  const key = event.key;
+  if (event.target.matches('select')) return;
+  if (key === 'Escape') {
+    event.preventDefault();
+    if (!$('closeForm').hidden) $('cancel').click();
+    else if (phone.matches && document.body.classList.contains('reading')) backToList();
+    else {
+      resetFilters();
+      $('query').blur();
+    }
+    return;
+  }
+  if (event.target.matches('input, textarea, [contenteditable]')) return;
+  if (key === '/') {
+    event.preventDefault();
+    backToList();
+    $('query').focus();
+    $('query').select();
+    return;
+  }
+  const step = ['j','ArrowDown'].includes(key) ? 1 : ['k','ArrowUp'].includes(key) ? -1 : 0;
+  if (!step || !visible.length) return;
+  event.preventDefault();
+  const index = visible.findIndex(r => r.id === selected);
+  if (visible[index + step]) selectReport(visible[index + step].id);
+});
+
+refresh();
+setInterval(() => {
+  document.querySelectorAll('time').forEach(el => el.textContent = relative(el.dateTime));
+  refresh();
+}, 15000);
+</script>
+</body>
+</html>
