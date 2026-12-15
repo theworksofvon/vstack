@@ -14,7 +14,10 @@ from . import agent
 from .config import machine_name, platform_name
 from .store import ReportError, now
 
-WORKER_POLL_S = 3
+# The hub holds each poll open until a launch arrives or LONG_POLL_S passes,
+# so an idle worker sends about 2 requests a minute and a launch starts at once.
+LONG_POLL_S = 25
+RETRY_S = 5
 SEND_TIMEOUT_S = 5
 OUTBOX_BATCH = 50
 
@@ -134,16 +137,20 @@ def run_worker(db: sqlite3.Connection, config: dict, once: bool = False) -> int:
     while True:
         try:
             flush(db, client)
+            wait = 0 if once else LONG_POLL_S
             answer = client.get(
-                f"/api/worker/launches?machine={quote(machine)}&platform={platform}"
+                f"/api/worker/launches?machine={quote(machine)}"
+                f"&platform={platform}&wait={wait}",
+                timeout=wait + SEND_TIMEOUT_S,
             )
             for launch in answer["launches"]:
                 run_launch(client, launch, machine)
         except ReportError as err:
             print(f"agent-report worker: {err}", file=sys.stderr, flush=True)
+            if not once:
+                time.sleep(RETRY_S)
         if once:
             return 0
-        time.sleep(WORKER_POLL_S)
 
 
 def run_launch(client: HubClient, launch: dict, machine: str) -> None:

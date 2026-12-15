@@ -21,6 +21,7 @@ WEB_DIR = Path(__file__).resolve().parents[2] / "web"
 DEFAULT_PORT = 8765
 LOOPBACK = ("127.0.0.1", "localhost")
 CLAIM_WAIT_S = 20
+MAX_LONG_POLL_S = 30
 LAUNCH_WAIT_S = 40
 POLL_S = 0.5
 
@@ -182,8 +183,18 @@ class DashboardHandler(BaseHTTPRequestHandler):
         machine = self.query("machine", "")
         if not machine:
             raise ReportError("machine is required")
-        store.touch_worker(db, machine, self.query("platform", "") or None)
-        launches = store.claim_launches(db, machine)
+        platform = self.query("platform", "") or None
+        try:
+            wait = min(float(self.query("wait", "0")), MAX_LONG_POLL_S)
+        except ValueError as err:
+            raise ReportError("wait must be a number of seconds") from err
+        deadline = time.monotonic() + wait
+        store.touch_worker(db, machine, platform)
+        while not (launches := store.claim_launches(db, machine)):
+            if time.monotonic() >= deadline:
+                break
+            time.sleep(POLL_S)
+        store.touch_worker(db, machine, platform)
         for launch in launches:
             launch["report"] = store.report_detail(db, launch["report_id"])
         return {"launches": launches}

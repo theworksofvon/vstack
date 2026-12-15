@@ -164,13 +164,16 @@ class HubTests(unittest.TestCase):
         self.join()
         self.add_on_laptop()
         self.processes.append(self.laptop.spawn("worker"))
+        time.sleep(1)  # the worker's first poll is now held open on the hub
 
+        started = time.monotonic()
         status, thread = self.call(
             "POST",
             "/api/reports/1/launch",
             {"mode": "investigate", "provider": "codex", "model": "gpt-6.3-astra"},
         )
         self.assertEqual(status, 200, thread)
+        self.assertLess(time.monotonic() - started, 5)
         self.assertEqual(thread["machine"], "laptop")
         self.assertIn("You run on laptop", (self.laptop.home / "stdin").read_text())
         self.assertFalse((self.hub.home / "stdin").exists())
@@ -179,6 +182,21 @@ class HubTests(unittest.TestCase):
         _, machines = self.call("GET", "/api/machines")
         laptop = [m for m in machines["machines"] if m["machine"] == "laptop"][0]
         self.assertTrue(laptop["online"])
+
+    def test_an_idle_poll_waits_then_returns_nothing(self):
+        self.start_hub()
+        started = time.monotonic()
+        status, answer = self.call(
+            "GET",
+            "/api/worker/launches?machine=laptop&platform=macos&wait=1",
+            headers={"Authorization": f"Bearer {self.token}"},
+        )
+        self.assertEqual((status, answer["launches"]), (200, []))
+        self.assertGreaterEqual(time.monotonic() - started, 1)
+        _, machines = self.call("GET", "/api/machines")
+        self.assertIn(
+            "laptop", [m["machine"] for m in machines["machines"] if m["online"]]
+        )
 
     def test_close_on_a_client_closes_the_hub_report(self):
         self.start_hub()

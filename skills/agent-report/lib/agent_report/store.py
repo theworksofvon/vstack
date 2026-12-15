@@ -10,7 +10,7 @@ import sqlite3
 import uuid
 
 SEVERITIES = ("low", "medium", "high")
-WORKER_ONLINE_S = 30
+WORKER_ONLINE_S = 45
 SENSITIVE = re.compile(
     r"(?i)(api[_-]?key|token|secret|password|authorization)(\s*[=:]\s*)([^\s,;\"']+)"
 )
