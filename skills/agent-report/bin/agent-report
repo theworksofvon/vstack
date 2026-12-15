@@ -1,0 +1,356 @@
+#!/usr/bin/env -S uv run --script
+# /// script
+# requires-python = ">=3.11"
+# dependencies = []
+# ///
+"""agent-report: a local log of environment problems that agents hit while they work.
+
+  agent-report add --title T --detail D [--severity S] [--workaround W] [--tag X]
+  agent-report list [--all | --closed] [--repo R] [--json]
+  agent-report show ID
+  agent-report close ID [--note N]
+  agent-report reopen ID
+
+Reports live in one SQLite file, $AGENT_REPORT_DB or
+~/.local/share/agent-reports/reports.db. A second `add` with the same title in
+the same repo while the first is open counts as another sighting, not a new report.
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import sqlite3
+import subprocess
+import sys
+
+SEVERITIES = ("low", "medium", "high")
+SENSITIVE = re.compile(
+    r"(?i)(api[_-]?key|token|secret|password|authorization)(\s*[=:]\s*)([^\s,;\"']+)"
+)
+BEARER = re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]+")
+
+# Checked in order: T3 Code runs the other harnesses, so its own marker says nothing
+# about which agent made the call.
+AGENT_MARKERS = (
+    ("claude-code", "CLAUDECODE"),
+    ("codex", "CODEX_THREAD_ID"),
+    ("codex", "CODEX_SANDBOX"),
+    ("opencode", "OPENCODE"),
+    ("antigravity", "ANTIGRAVITY_AGENT"),
+    ("cursor", "CURSOR_AGENT"),
+)
+SESSION_VARS = ("CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "T3CODE_THREAD_ID")
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS reports (
+  id          INTEGER PRIMARY KEY,
+  title       TEXT NOT NULL,
+  title_key   TEXT NOT NULL,
+  detail      TEXT NOT NULL,
+  repo        TEXT,
+  severity    TEXT NOT NULL,
+  workaround  TEXT,
+  tags        TEXT NOT NULL DEFAULT '[]',
+  status      TEXT NOT NULL DEFAULT 'open',
+  close_note  TEXT,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sightings (
+  id         INTEGER PRIMARY KEY,
+  report_id  INTEGER NOT NULL REFERENCES reports(id),
+  agent      TEXT NOT NULL,
+  machine    TEXT NOT NULL,
+  session    TEXT,
+  cwd        TEXT NOT NULL,
+  detail     TEXT NOT NULL,
+  seen_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS reports_open_key ON reports(status, repo, title_key);
+"""
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parse_args(argv)
+    db = connect(db_path())
+    return args.run(db, args)
+
+
+def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="agent-report", description=__doc__.split("\n\n")[0]
+    )
+    sub = parser.add_subparsers(required=True, metavar="command")
+
+    add = sub.add_parser(
+        "add", help="report a problem, or add a sighting to an open one"
+    )
+    add.add_argument("--title", required=True, help="one line that names the problem")
+    add.add_argument(
+        "--detail", required=True, help="what you did, what happened, the error text"
+    )
+    add.add_argument("--severity", choices=SEVERITIES, default="medium")
+    add.add_argument("--workaround", help="what you did to get past it, if anything")
+    add.add_argument(
+        "--tag", action="append", default=[], help="repeatable, e.g. --tag mise"
+    )
+    add.add_argument("--repo", help="default: the git repo of the current directory")
+    add.add_argument("--agent", help="default: detected from the environment")
+    add.set_defaults(run=cmd_add)
+
+    ls = sub.add_parser("list", help="list open reports, most sighted first")
+    state = ls.add_mutually_exclusive_group()
+    state.add_argument("--all", action="store_true", help="open and closed")
+    state.add_argument("--closed", action="store_true", help="closed only")
+    ls.add_argument("--repo", help="only this repo name")
+    ls.add_argument("--json", action="store_true")
+    ls.set_defaults(run=cmd_list)
+
+    show = sub.add_parser("show", help="one report with every sighting")
+    show.add_argument("id", type=int)
+    show.add_argument("--json", action="store_true")
+    show.set_defaults(run=cmd_show)
+
+    close = sub.add_parser("close", help="mark a report fixed or not worth fixing")
+    close.add_argument("id", type=int)
+    close.add_argument("--note", help="what fixed it, or why it stays")
+    close.set_defaults(run=cmd_close)
+
+    reopen = sub.add_parser("reopen", help="open a closed report again")
+    reopen.add_argument("id", type=int)
+    reopen.set_defaults(run=cmd_reopen)
+
+    return parser.parse_args(argv)
+
+
+def cmd_add(db: sqlite3.Connection, args: argparse.Namespace) -> int:
+    title = redact(" ".join(args.title.split()))
+    detail = redact(args.detail.strip())
+    workaround = redact(args.workaround.strip()) if args.workaround else None
+    repo = args.repo or current_repo()
+    stamp = now()
+    tags = sorted({t.strip().lower() for t in args.tag if t.strip()})
+
+    existing = db.execute(
+        "SELECT id, tags, workaround, severity FROM reports"
+        " WHERE status = 'open' AND title_key = ? AND repo IS ?",
+        (title_key(title), repo),
+    ).fetchone()
+
+    if existing:
+        report_id = existing["id"]
+        merged_tags = sorted(set(json.loads(existing["tags"])) | set(tags))
+        severity = max(existing["severity"], args.severity, key=SEVERITIES.index)
+        db.execute(
+            "UPDATE reports SET tags = ?, severity = ?, workaround = COALESCE(workaround, ?),"
+            " updated_at = ? WHERE id = ?",
+            (json.dumps(merged_tags), severity, workaround, stamp, report_id),
+        )
+    else:
+        report_id = db.execute(
+            "INSERT INTO reports (title, title_key, detail, repo, severity, workaround, tags,"
+            " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (
+                title,
+                title_key(title),
+                detail,
+                repo,
+                args.severity,
+                workaround,
+                json.dumps(tags),
+                stamp,
+                stamp,
+            ),
+        ).lastrowid
+
+    db.execute(
+        "INSERT INTO sightings (report_id, agent, machine, session, cwd, detail, seen_at)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (
+            report_id,
+            args.agent or detect_agent(),
+            socket.gethostname().split(".")[0],
+            detect_session(),
+            os.getcwd(),
+            detail,
+            stamp,
+        ),
+    )
+    db.commit()
+    count = sighting_count(db, report_id)
+    verb = f"added sighting {count} to" if existing else "filed"
+    print(f"{verb} report #{report_id}: {title}")
+    return 0
+
+
+def cmd_list(db: sqlite3.Connection, args: argparse.Namespace) -> int:
+    where, params = [], []
+    if not args.all:
+        where.append("r.status = ?")
+        params.append("closed" if args.closed else "open")
+    if args.repo:
+        where.append("r.repo = ?")
+        params.append(args.repo)
+    rows = db.execute(
+        "SELECT r.*, COUNT(s.id) AS sightings, GROUP_CONCAT(DISTINCT s.agent) AS agents"
+        " FROM reports r JOIN sightings s ON s.report_id = r.id"
+        + (" WHERE " + " AND ".join(where) if where else "")
+        + " GROUP BY r.id ORDER BY sightings DESC, r.updated_at DESC",
+        params,
+    ).fetchall()
+
+    if args.json:
+        print(json.dumps([report_dict(r) for r in rows], indent=2))
+        return 0
+    if not rows:
+        print("no reports")
+        return 0
+    for r in rows:
+        fix = "workaround" if r["workaround"] else "no workaround"
+        print(
+            f"#{r['id']:<4} {r['severity']:<6} x{r['sightings']:<3} {r['repo'] or '-':<24} {r['title']}"
+        )
+        print(f"      {r['status']}, {fix}, {r['agents']}, last {r['updated_at'][:10]}")
+    return 0
+
+
+def cmd_show(db: sqlite3.Connection, args: argparse.Namespace) -> int:
+    report = fetch_report(db, args.id)
+    sightings = db.execute(
+        "SELECT * FROM sightings WHERE report_id = ? ORDER BY seen_at", (args.id,)
+    ).fetchall()
+    if args.json:
+        out = report_dict(report) | {"sightings": [dict(s) for s in sightings]}
+        print(json.dumps(out, indent=2))
+        return 0
+    print(f"#{report['id']} {report['title']}")
+    print(
+        f"repo: {report['repo'] or '-'}   severity: {report['severity']}   status: {report['status']}"
+    )
+    print(f"tags: {', '.join(json.loads(report['tags'])) or '-'}")
+    print(f"\n{report['detail']}")
+    if report["workaround"]:
+        print(f"\nworkaround: {report['workaround']}")
+    if report["close_note"]:
+        print(f"\nclosed: {report['close_note']}")
+    print(f"\nsightings ({len(sightings)}):")
+    for s in sightings:
+        print(f"  {s['seen_at'][:16]}  {s['agent']} on {s['machine']}  {s['cwd']}")
+    return 0
+
+
+def cmd_close(db: sqlite3.Connection, args: argparse.Namespace) -> int:
+    fetch_report(db, args.id)
+    db.execute(
+        "UPDATE reports SET status = 'closed', close_note = ?, updated_at = ? WHERE id = ?",
+        (args.note, now(), args.id),
+    )
+    db.commit()
+    print(f"closed report #{args.id}")
+    return 0
+
+
+def cmd_reopen(db: sqlite3.Connection, args: argparse.Namespace) -> int:
+    report = fetch_report(db, args.id)
+    clash = db.execute(
+        "SELECT id FROM reports WHERE status = 'open' AND title_key = ? AND repo IS ? AND id != ?",
+        (report["title_key"], report["repo"], args.id),
+    ).fetchone()
+    if clash:
+        sys.exit(f"agent-report: #{clash['id']} is already open for the same problem")
+    db.execute(
+        "UPDATE reports SET status = 'open', close_note = NULL, updated_at = ? WHERE id = ?",
+        (now(), args.id),
+    )
+    db.commit()
+    print(f"reopened report #{args.id}")
+    return 0
+
+
+def db_path() -> Path:
+    override = os.environ.get("AGENT_REPORT_DB")
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / ".local" / "share" / "agent-reports" / "reports.db"
+
+
+def connect(path: Path) -> sqlite3.Connection:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(path, timeout=10)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA journal_mode = WAL")
+    db.executescript(SCHEMA)
+    return db
+
+
+def fetch_report(db: sqlite3.Connection, report_id: int) -> sqlite3.Row:
+    row = db.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
+    if row is None:
+        sys.exit(f"agent-report: no report #{report_id}")
+    return row
+
+
+def sighting_count(db: sqlite3.Connection, report_id: int) -> int:
+    return db.execute(
+        "SELECT COUNT(*) FROM sightings WHERE report_id = ?", (report_id,)
+    ).fetchone()[0]
+
+
+def report_dict(row: sqlite3.Row) -> dict:
+    out = {k: row[k] for k in row.keys() if k != "title_key"}
+    out["tags"] = json.loads(out["tags"])
+    return out
+
+
+def current_repo() -> str | None:
+    try:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    return Path(top).name or None
+
+
+def detect_agent() -> str:
+    for name, var in AGENT_MARKERS:
+        if os.environ.get(var):
+            return name
+    return os.environ.get("AGENT_REPORT_AGENT", "unknown")
+
+
+def detect_session() -> str | None:
+    for var in SESSION_VARS:
+        if os.environ.get(var):
+            return f"{var}={os.environ[var]}"
+    return None
+
+
+def title_key(title: str) -> str:
+    return re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+
+
+def redact(value: str) -> str:
+    value = BEARER.sub("Bearer [REDACTED]", value)
+    return SENSITIVE.sub(lambda m: m.group(1) + m.group(2) + "[REDACTED]", value)
+
+
+def now() -> str:
+    return (
+        dt.datetime.now(dt.timezone.utc)
+        .isoformat(timespec="seconds")
+        .replace("+00:00", "Z")
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())
