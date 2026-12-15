@@ -62,3 +62,18 @@ When the user asks what agents reported, or wants to work through reports:
 
 Other commands: `agent-report list --all`, `list --closed`,
 `list --repo NAME`, `list --json`, and `reopen ID`.
+
+## Hand a report to an agent
+
+`agent-report launch ID --mode fix` starts a T3 Code thread that works on the
+report, in the repo of its last sighting, and prints the thread link.
+`--mode investigate` finds the cause and proposes a fix without a change. The
+default model is Codex `gpt-6.3-astra`; pass `--provider claudeAgent --model
+claude-opus-5-5` for Claude. `agent-report prompt ID --mode fix` prints the
+prompt without a launch, for any other chat.
+
+## Dashboard
+
+`agent-report serve --open` runs the dashboard on http://127.0.0.1:8765. It
+lists, closes, and reopens reports, changes severity, and launches a thread
+on a report. It listens on loopback only and refuses writes from other sites.
